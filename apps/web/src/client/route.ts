@@ -1,5 +1,6 @@
 export type AppRoute =
   | { kind: "home" }
+  | { kind: "sponsor" }
   | { kind: "report"; id: string }
   | { kind: "github-report"; owner: string; repo: string };
 
@@ -8,6 +9,7 @@ const REPORT_ID = /^[A-Za-z0-9._:-]+$/;
 
 export function parseAppPath(pathname: string): AppRoute {
   const path = pathname.replace(/\/+$/, "") || "/";
+  if (path === "/sponsor") return { kind: "sponsor" };
   const github = path.match(/^\/r\/github\/([^/]+)\/([^/]+)$/);
   if (github) {
     const owner = decodeURIComponent(github[1] ?? "");
@@ -24,7 +26,7 @@ export function parseAppPath(pathname: string): AppRoute {
   return { kind: "home" };
 }
 
-export function reportPath(route: Exclude<AppRoute, { kind: "home" }>): string {
+export function reportPath(route: Extract<AppRoute, { kind: "report" | "github-report" }>): string {
   if (route.kind === "github-report") return `/r/github/${route.owner}/${route.repo}`;
   return `/r/${encodeURIComponent(route.id)}`;
 }

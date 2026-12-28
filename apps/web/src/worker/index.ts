@@ -6,10 +6,18 @@ import { fetchSafe, SsrfError } from "./ssrf.js";
 import { loadPublicIndex, savePublicScan, wantsPublicIndexSave, type PublicIndexDb } from "./publicIndex.js";
 import { canonicalizePublicUrl } from "../shared/canonicalUrl.js";
 import { badgeResponse, parseBadgeStyle, renderBadgeSvg } from "./badges.js";
-import { homeOgMeta, injectOgMeta, loadIndexHtml, reportOgMeta } from "./html.js";
+import { homeOgMeta, injectOgMeta, loadIndexHtml, reportOgMeta, sponsorOgMeta } from "./html.js";
 import { loadHomePng, pngResponse, renderHomeOgSvg, renderReportOgSvg, svgResponse } from "./og.js";
 import { findReportByGithub, findReportById, publicReportPayload, reportIdForCanonical } from "./reports.js";
 import { rescanReport } from "./rescan.js";
+import {
+  SponsorError,
+  clientIp,
+  hashIp,
+  listActiveSponsors,
+  parseInquiryBody,
+  saveSponsorInquiry,
+} from "./sponsors.js";
 
 export interface Env {
   ASSETS?: { fetch: typeof fetch };
@@ -56,6 +64,13 @@ export async function handleRequest(request: Request, env: Env = {}, deps: Handl
       const payload = await loadPublicIndex(env.DB);
       return json(payload, 200, { "cache-control": "public, max-age=15" });
     }
+    if (url.pathname === "/api/sponsors/active" && request.method === "GET") {
+      const sponsors = await listActiveSponsors(env.DB);
+      return json(sponsors, 200, { "cache-control": "public, max-age=30" });
+    }
+    if (url.pathname === "/api/sponsor-inquiries" && request.method === "POST") {
+      return await handleSponsorInquiry(request, env);
+    }
     const reportApi = await handleReportApi(request, url, env, fetchImpl);
     if (reportApi) return reportApi;
     if (url.pathname.startsWith("/api/")) {
@@ -69,6 +84,7 @@ export async function handleRequest(request: Request, env: Env = {}, deps: Handl
     const page = await handleHtmlPage(request, url, env);
     if (page) return page;
   } catch (error) {
+    if (error instanceof SponsorError) return json({ error: error.message }, error.status);
     const status = error instanceof SsrfError ? 400 : 500;
     const message = error instanceof Error ? error.message : "Scan failed";
     return json({ error: message }, status);
@@ -76,6 +92,25 @@ export async function handleRequest(request: Request, env: Env = {}, deps: Handl
 
   if (env.ASSETS) return env.ASSETS.fetch(request);
   return new Response("skillscan web", { status: 200 });
+}
+
+async function handleSponsorInquiry(request: Request, env: Env): Promise<Response> {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "Request body must be JSON" }, 400);
+  }
+  try {
+    const inquiry = parseInquiryBody(body);
+    const ipHash = await hashIp(clientIp(request));
+    const id = await saveSponsorInquiry(env.DB, inquiry, ipHash);
+    return json({ ok: true, id });
+  } catch (error) {
+    if (error instanceof SponsorError) return json({ error: error.message }, error.status);
+    const message = error instanceof Error ? error.message : "Could not save inquiry";
+    return json({ error: message }, 500);
+  }
 }
 
 async function handleReportApi(
@@ -164,6 +199,11 @@ async function handleHtmlPage(request: Request, url: URL, env: Env): Promise<Res
   if (url.pathname === "/" || url.pathname === "/index.html") {
     const asset = await loadIndexHtml(env.ASSETS, request);
     return injectOgMeta(asset, homeOgMeta(origin));
+  }
+
+  if (url.pathname === "/sponsor" || url.pathname === "/sponsor/") {
+    const asset = await loadIndexHtml(env.ASSETS, request);
+    return injectOgMeta(asset, sponsorOgMeta(origin));
   }
 
   const githubMatch = url.pathname.match(/^\/r\/github\/([^/]+)\/([^/]+)$/);

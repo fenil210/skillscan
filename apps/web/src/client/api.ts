@@ -2,6 +2,7 @@ import type { Finding, ScanResult, Severity } from "@skillscan/core";
 import { STAGE, type PinState } from "../shared/protocol";
 import type { IndexEntry } from "../shared/benchmarkData";
 import type { PublicIndexPayload } from "../shared/publicIndex";
+import type { ActiveSponsor, SponsorTier } from "../shared/sponsors";
 
 export interface SampleMeta {
   id: string;
@@ -27,6 +28,30 @@ export async function fetchSamples(): Promise<SampleMeta[]> {
   if (!res.ok) throw new Error("Failed to load samples");
   const body = (await res.json()) as { samples: SampleMeta[] };
   return body.samples;
+}
+
+export async function fetchActiveSponsors(): Promise<ActiveSponsor[]> {
+  const res = await fetch("/api/sponsors/active");
+  if (!res.ok) return [];
+  const body = (await res.json()) as unknown;
+  return Array.isArray(body) ? (body as ActiveSponsor[]) : [];
+}
+
+export async function submitSponsorInquiry(input: {
+  company: string;
+  contactName: string;
+  email: string;
+  tier: SponsorTier;
+  note: string;
+}): Promise<string> {
+  const res = await fetch("/api/sponsor-inquiries", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  const body = (await res.json().catch(() => ({}))) as { ok?: boolean; id?: string; error?: string };
+  if (!res.ok || !body.ok || !body.id) throw new Error(body.error ?? "Could not send that inquiry.");
+  return body.id;
 }
 
 export async function fetchPublicIndex(): Promise<IndexEntry[]> {

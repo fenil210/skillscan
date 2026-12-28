@@ -11,7 +11,7 @@ export function ReportView({
   copied,
   copy,
 }: {
-  route: Exclude<AppRoute, { kind: "home" }>;
+  route: Extract<AppRoute, { kind: "report" | "github-report" }>;
   copied: string | null;
   copy: (label: string, value: string) => void;
 }) {

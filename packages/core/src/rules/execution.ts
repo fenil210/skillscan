@@ -1,10 +1,50 @@
-import type { Finding } from "../types.js";
-import { makeFinding, matchAll, type RuleContext } from "./helpers.js";
+import type { Finding, Severity } from "../types.js";
+import {
+  isDocLike,
+  isIndexInComment,
+  isSecurityDemoContext,
+  makeFinding,
+  matchAll,
+  type RuleContext,
+} from "./helpers.js";
+
+const DIST_TAG = /@(?:latest|next|canary|beta|alpha)$/i;
+const RUNTIME_NAMES = new Set([
+  "node",
+  "tsx",
+  "ts-node",
+  "python",
+  "python3",
+  "deno",
+  "bun",
+  "ruby",
+  "uv",
+  "uvx",
+  "npx",
+  "pnpx",
+  "bunx",
+  "npm",
+  "pnpm",
+  "yarn",
+]);
+const NON_PACKAGE_VALUE_FLAGS = new Set([
+  "--python",
+  "--loader",
+  "--require",
+  "--import",
+  "--cwd",
+  "--prefix",
+  "--userconfig",
+  "--cache",
+  "--install-strategy",
+]);
+const PACKAGE_FLAGS = new Set(["--package", "-p", "--from"]);
 
 export function executionRule(ctx: RuleContext): Finding[] {
   const findings: Finding[] = [];
   const content = ctx.file.content;
   const codeLike = ctx.kind === "source" || ctx.kind === "mcp-source" || ctx.kind === "mcp-config" || ctx.kind === "plugin-manifest";
+  const docLike = isDocLike(ctx);
 
   if (ctx.kind === "source" || ctx.kind === "mcp-source") {
     for (const match of matchAll(content, /(?<![\w.$])eval\s*\(/g)) {
@@ -59,8 +99,9 @@ export function executionRule(ctx: RuleContext): Finding[] {
     }
   }
 
-  if (codeLike || ctx.kind === "skill" || ctx.kind === "instruction") {
+  if (codeLike || docLike) {
     for (const match of matchAll(content, /(?:curl|wget)\s+[^\n|]{0,120}\|\s*(?:sudo\s+)?(?:ba)?sh/gi)) {
+      if (isSecurityDemoContext(content, match.index)) continue;
       findings.push(
         makeFinding(ctx, {
           ruleId: "curl-pipe-shell",
@@ -77,13 +118,15 @@ export function executionRule(ctx: RuleContext): Finding[] {
     }
 
     for (const match of matchAll(content, /\b(?:ba)?sh\s+-c\s+["'`][^"'`]{0,200}/g)) {
+      if (isIndexInComment(content, match.index, ctx.kind)) continue;
+      if (/ext::$/i.test(content.slice(Math.max(0, match.index - 5), match.index))) continue;
       findings.push(
         makeFinding(ctx, {
           ruleId: "bash-c",
           severity: "high",
           category: "dangerous-execution",
-          title: "bash -c command string",
-          message: "A shell command string is executed with bash -c.",
+          title: "Shell command string passed to bash -c",
+          message: "A shell command string is executed with bash -c or sh -c.",
           exploit: "bash -c runs a single string through the shell. If that string includes tool input, this is command injection.",
           fix: "Invoke the target binary directly with a fixed argument list. Do not build a shell command string from tool input.",
           start: match.index,
@@ -93,8 +136,16 @@ export function executionRule(ctx: RuleContext): Finding[] {
     }
   }
 
-  if (ctx.kind === "mcp-config" || ctx.kind === "plugin-manifest" || /"mcpServers"\s*:|"command"\s*:\s*"(?:npx|uvx)"/.test(content)) {
+  if (
+    ctx.kind === "mcp-config" ||
+    ctx.kind === "plugin-manifest" ||
+    /"mcpServers"\s*:|"command"\s*:\s*"(?:npx|uvx|pnpx|bunx)"/.test(content)
+  ) {
     findings.push(...unpinnedPackageFindings(ctx));
+  }
+
+  if (docLike) {
+    findings.push(...shellUnpinnedPackageFindings(ctx));
   }
 
   return findings;
@@ -175,31 +226,17 @@ function unpinnedPackageFindings(ctx: RuleContext): Finding[] {
   const findings: Finding[] = [];
   const content = ctx.file.content;
   const patterns = [
-    /"command"\s*:\s*"(npx|uvx)"[\s\S]{0,200}?"args"\s*:\s*\[([\s\S]*?)\]/g,
-    /command\s*=\s*"(npx|uvx)"[\s\S]{0,200}?args\s*=\s*\[([\s\S]*?)\]/g,
+    /"command"\s*:\s*"(npx|uvx|pnpx|bunx)"[\s\S]{0,200}?"args"\s*:\s*\[([\s\S]*?)\]/g,
+    /command\s*=\s*"(npx|uvx|pnpx|bunx)"[\s\S]{0,200}?args\s*=\s*\[([\s\S]*?)\]/g,
   ];
   for (const re of patterns) {
     for (const match of matchAll(content, re)) {
       const runner = match[1] ?? "npx";
       const args = match[2] ?? "";
-      const packages = [...args.matchAll(/["']([^"']+)["']/g)].map((m) => m[1]!).filter((a) => !a.startsWith("-"));
+      const packages = packageArgsFromConfig(args);
       for (const pkg of packages) {
-        if (pkg.startsWith(".") || pkg.startsWith("/") || pkg.includes("://")) continue;
         if (!isPinnedPackage(pkg)) {
-          findings.push(
-            makeFinding(ctx, {
-              ruleId: "unpinned-remote-package",
-              severity: "high",
-              category: "dangerous-execution",
-              title: `Unpinned ${runner} package`,
-              message: `${runner} will fetch "${pkg}" without a version pin.`,
-              exploit: "An unpinned remote package can change between launches. A compromised publish becomes code execution the next time the MCP client starts.",
-              fix: `Pin an exact version, for example ${pkg}@1.2.3, and review the package before upgrading.`,
-              start: match.index,
-              end: match.index + match[0].length,
-              evidence: pkg,
-            }),
-          );
+          findings.push(unpinnedFinding(ctx, runner, pkg, match.index, match.index + match[0].length));
         }
       }
     }
@@ -207,12 +244,173 @@ function unpinnedPackageFindings(ctx: RuleContext): Finding[] {
   return findings;
 }
 
-function isPinnedPackage(pkg: string): boolean {
-  if (pkg.startsWith("@")) {
-    const parts = pkg.split("@");
-    return parts.length >= 3 && Boolean(parts[2]) && parts[2] !== "latest";
+function packageArgsFromConfig(args: string): string[] {
+  const tokens = [...args.matchAll(/["']([^"']+)["']/g)].map((m) => m[1]!);
+  const packages: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (NON_PACKAGE_VALUE_FLAGS.has(token)) {
+      i += 1;
+      continue;
+    }
+    if (PACKAGE_FLAGS.has(token)) {
+      const next = tokens[i + 1];
+      if (next && !isNonPackageArg(next)) packages.push(next);
+      i += 1;
+      continue;
+    }
+    if (token.startsWith("-")) continue;
+    if (isNonPackageArg(token)) continue;
+    packages.push(token);
+    break;
   }
-  return /@\d+\.\d+/.test(pkg) && !pkg.endsWith("@latest");
+  return packages;
+}
+
+function shellUnpinnedPackageFindings(ctx: RuleContext): Finding[] {
+  const findings: Finding[] = [];
+  const content = ctx.file.content;
+  const re = /(?:^|[\s`"'=(])((?:npx|pnpx|bunx|uvx)\b[^`\n]*)/gm;
+  for (const match of matchAll(content, re)) {
+    const invocation = (match[1] ?? "").replace(/[`"'.,;:!?)]+$/g, "").trim();
+    const start = match.index + match[0].indexOf(invocation);
+    if (looksLikeJsonCommandField(content, start)) continue;
+    const parsed = parseShellInvocation(invocation);
+    if (!parsed) continue;
+    for (const pkg of parsed.packages) {
+      if (!shouldFlagShellPackage(parsed, pkg)) continue;
+      findings.push(unpinnedFinding(ctx, parsed.runner, pkg, start, start + invocation.length));
+    }
+  }
+  return findings;
+}
+
+function looksLikeJsonCommandField(content: string, start: number): boolean {
+  const before = content.slice(Math.max(0, start - 24), start);
+  return /"command"\s*:\s*"$/.test(before) || /command\s*=\s*"$/.test(before);
+}
+
+interface ShellInvocation {
+  runner: string;
+  packages: string[];
+  yes: boolean;
+  packageFlag: boolean;
+  remoteSource: boolean;
+}
+
+function parseShellInvocation(invocation: string): ShellInvocation | null {
+  const tokens = tokenizeShell(invocation);
+  const runner = tokens[0]?.toLowerCase();
+  if (!runner || !/^(?:npx|pnpx|bunx|uvx)$/.test(runner)) return null;
+
+  let yes = false;
+  let packageFlag = false;
+  const packages: string[] = [];
+  let remoteSource = false;
+
+  for (let i = 1; i < tokens.length; i++) {
+    const token = tokens[i]!;
+    if (token === "-y" || token === "--yes") {
+      yes = true;
+      continue;
+    }
+    if (NON_PACKAGE_VALUE_FLAGS.has(token)) {
+      i += 1;
+      continue;
+    }
+    if (PACKAGE_FLAGS.has(token) || token.startsWith("--package=") || token.startsWith("--from=")) {
+      packageFlag = true;
+      const value = token.includes("=") ? token.slice(token.indexOf("=") + 1) : tokens[i + 1];
+      if (!token.includes("=")) i += 1;
+      if (value && !isNonPackageArg(value)) packages.push(value);
+      continue;
+    }
+    if (token.startsWith("-")) continue;
+    if (isRemoteSource(token)) {
+      remoteSource = true;
+      packages.push(token);
+      continue;
+    }
+    if (isNonPackageArg(token)) continue;
+    if (packages.length === 0) packages.push(token);
+  }
+
+  return { runner, packages, yes, packageFlag, remoteSource };
+}
+
+function tokenizeShell(invocation: string): string[] {
+  const tokens: string[] = [];
+  const re = /"([^"]*)"|'([^']*)'|`([^`]*)`|(\S+)/g;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(invocation))) {
+    tokens.push((match[1] ?? match[2] ?? match[3] ?? match[4] ?? "").replace(/[`.,;:!?)"'\]]+$/g, ""));
+  }
+  return tokens;
+}
+
+function shouldFlagShellPackage(parsed: ShellInvocation, pkg: string): boolean {
+  if (isPinnedPackage(pkg)) return false;
+  if (DIST_TAG.test(pkg)) return true;
+  if (parsed.runner === "uvx") {
+    if (parsed.remoteSource) return !isPinnedRemoteSource(pkg);
+    return !isPinnedPackage(pkg);
+  }
+  return parsed.yes || parsed.packageFlag;
+}
+
+function unpinnedFinding(ctx: RuleContext, runner: string, pkg: string, start: number, end: number): Finding {
+  const docs = isDocLike(ctx) && ctx.kind !== "mcp-config" && ctx.kind !== "plugin-manifest";
+  const severity: Severity = docs ? "medium" : "high";
+  const pinTarget = stripDistTag(pkg);
+  return makeFinding(ctx, {
+    ruleId: "unpinned-remote-package",
+    severity,
+    category: docs ? "hygiene" : "dangerous-execution",
+    title: `Unpinned ${runner} package`,
+    message: `${runner} will fetch "${pkg}" without a version pin.`,
+    exploit: "An unpinned remote package can change between launches. A compromised publish becomes code execution the next time the MCP client starts.",
+    fix: `Pin an exact version, for example ${pinTarget}@1.2.3, and review the package before upgrading.`,
+    start,
+    end,
+    evidence: pkg,
+  });
+}
+
+export function isNonPackageArg(arg: string): boolean {
+  if (!arg || arg.startsWith("-")) return true;
+  if (RUNTIME_NAMES.has(arg.toLowerCase())) return true;
+  if (/^\d+(?:\.\d+)+$/.test(arg)) return true;
+  if (arg.startsWith(".") || arg.startsWith("/") || arg.startsWith("~") || arg.startsWith("$")) return true;
+  if (arg.includes("://") && !isRemoteSource(arg)) return true;
+  if (/\.(?:js|ts|mjs|cjs|py|json|exe)$/i.test(arg)) return true;
+  if ((arg.includes("/") || arg.includes("\\")) && !arg.startsWith("@") && !isRemoteSource(arg)) return true;
+  return false;
+}
+
+export function stripDistTag(pkg: string): string {
+  return pkg.replace(DIST_TAG, "");
+}
+
+export function isPinnedPackage(pkg: string): boolean {
+  if (isRemoteSource(pkg)) return isPinnedRemoteSource(pkg);
+  if (DIST_TAG.test(pkg)) return false;
+  if (pkg.startsWith("@")) {
+    const version = pkg.slice(1).split("@")[1];
+    return Boolean(version) && /^(?:\d+\.\d+|==?\d)/.test(version ?? "");
+  }
+  return /(?:@|==?)\d+\.\d+/.test(pkg);
+}
+
+function isRemoteSource(pkg: string): boolean {
+  return /^(?:gh:|git\+|github:)/i.test(pkg);
+}
+
+function isPinnedRemoteSource(pkg: string): boolean {
+  const at = pkg.lastIndexOf("@");
+  if (at <= 0) return false;
+  const ref = pkg.slice(at + 1);
+  if (!ref || DIST_TAG.test(`@${ref}`)) return false;
+  return /^[\w./-]+$/.test(ref);
 }
 
 function isQuoted(content: string, index: number): boolean {

@@ -59,6 +59,35 @@ export function isCommentLine(line: string, kind: FileKind): boolean {
   return false;
 }
 
+export function lineAt(content: string, index: number): string {
+  const start = content.lastIndexOf("\n", Math.max(0, index - 1)) + 1;
+  const end = content.indexOf("\n", index);
+  return content.slice(start, end < 0 ? content.length : end);
+}
+
+export function isIndexInComment(content: string, index: number, kind: FileKind): boolean {
+  const line = lineAt(content, index);
+  if (isCommentLine(line, kind)) return true;
+  if (kind !== "source" && kind !== "mcp-source") return false;
+  const lineStart = content.lastIndexOf("\n", Math.max(0, index - 1)) + 1;
+  const before = content.slice(lineStart, index);
+  if (/(^|[^:])\/\//.test(before) || /(?:^|\s)#/.test(before)) return true;
+  return false;
+}
+
+export function isSecurityDemoContext(content: string, index: number): boolean {
+  const window = content.slice(Math.max(0, index - 280), Math.min(content.length, index + 280));
+  return /(?:security[_-]?check|command-safety|malicious\s+(?:test|demo|example|input|payload|sample)|attack\s+sample|example\s+(?:attack|payload|input|malicious)|test\s+input|prompt[- ]injection\s+example|classifier\s+example)/i.test(
+    window,
+  );
+}
+
+export function isDocLike(ctx: RuleContext): boolean {
+  if (ctx.kind === "skill" || ctx.kind === "instruction") return true;
+  const base = ctx.file.path.replace(/\\/g, "/").split("/").pop()?.toLowerCase() ?? "";
+  return base === "readme.md" || base === "skill.md" || /\.(?:md|markdown|mdc)$/.test(base);
+}
+
 export function contextFor(file: SourceFile, kind: FileKind): RuleContext {
   return { file, kind, starts: lineStarts(file.content) };
 }

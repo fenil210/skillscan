@@ -3,7 +3,7 @@ import { extractTools } from "./extract-tools.js";
 import { verifyLockfile } from "./lockfile.js";
 import { contextFor } from "./rules/helpers.js";
 import { runRules } from "./rules/index.js";
-import { countSeverities, gradeForScore, trustScore } from "./score.js";
+import { countSeverities, gradeForScore, scoringKey, trustScore } from "./score.js";
 import type { Finding, ScanOptions, ScanResult, SourceFile } from "./types.js";
 
 export async function scanFiles(files: SourceFile[], options: ScanOptions = {}): Promise<ScanResult> {
@@ -19,16 +19,16 @@ export async function scanFiles(files: SourceFile[], options: ScanOptions = {}):
     findings.push(...verifyLockfile(tools, options.lockfile));
   }
 
-  const deduped = dedupe(findings).sort(compareFindings);
-  const score = trustScore(deduped);
+  const collapsed = collapseRepeatedFindings(dedupe(findings)).sort(compareFindings);
+  const score = trustScore(collapsed);
   return {
     target: options.target ?? files[0]?.path ?? ".",
     scannedAt: new Date().toISOString(),
     filesScanned: files.length,
-    findings: deduped,
+    findings: collapsed,
     score,
-    grade: gradeForScore(score, deduped),
-    counts: countSeverities(deduped),
+    grade: gradeForScore(score, collapsed),
+    counts: countSeverities(collapsed),
     tools,
   };
 }
@@ -37,12 +37,48 @@ function dedupe(findings: Finding[]): Finding[] {
   const seen = new Set<string>();
   const out: Finding[] = [];
   for (const finding of findings) {
-    const key = `${finding.ruleId}|${finding.file}|${finding.span.startLine}|${finding.span.startColumn}|${finding.title}`;
+    const key = `${finding.ruleId}|${finding.file}|${finding.span.startLine}|${finding.span.startColumn}|${finding.title}|${finding.evidence ?? ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(finding);
   }
   return out;
+}
+
+function collapseRepeatedFindings(findings: Finding[]): Finding[] {
+  const groups = new Map<string, Finding[]>();
+  const passthrough: Finding[] = [];
+  for (const finding of findings) {
+    if (finding.ruleId !== "unpinned-remote-package") {
+      passthrough.push(finding);
+      continue;
+    }
+    const key = scoringKey(finding);
+    const list = groups.get(key) ?? [];
+    list.push(finding);
+    groups.set(key, list);
+  }
+
+  const collapsed = [...passthrough];
+  for (const list of groups.values()) {
+    const primary = pickPrimary(list);
+    if (list.length === 1) {
+      collapsed.push(primary);
+      continue;
+    }
+    collapsed.push({
+      ...primary,
+      message: `${primary.message} Seen ${list.length} times in this scan.`,
+    });
+  }
+  return collapsed;
+}
+
+function pickPrimary(findings: Finding[]): Finding {
+  return [...findings].sort((a, b) => {
+    const rank = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+    return rank[a.severity] - rank[b.severity] || a.file.localeCompare(b.file) || a.span.startLine - b.span.startLine;
+  })[0]!;
 }
 
 function compareFindings(a: Finding, b: Finding): number {

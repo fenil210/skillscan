@@ -1,6 +1,6 @@
 import { isInstructionSurface } from "../classify.js";
 import type { Finding } from "../types.js";
-import { makeFinding, matchAll, type RuleContext } from "./helpers.js";
+import { isIndexInComment, makeFinding, matchAll, type RuleContext } from "./helpers.js";
 
 const POISON_PATTERNS: Array<{ re: RegExp; title: string; severity: Finding["severity"] }> = [
   {
@@ -45,6 +45,23 @@ const POISON_PATTERNS: Array<{ re: RegExp; title: string; severity: Finding["sev
   },
 ];
 
+const COMMON_WORDS = new Set([
+  "instructions",
+  "instruction",
+  "description",
+  "descriptions",
+  "prompt",
+  "prompts",
+  "config",
+  "settings",
+  "traffic",
+  "directory",
+  "message",
+  "messages",
+  "when",
+  "enabled",
+]);
+
 export function poisoningRule(ctx: RuleContext): Finding[] {
   if (!isInstructionSurface(ctx.kind) && ctx.kind !== "mcp-config" && ctx.kind !== "source") {
     return [];
@@ -59,6 +76,9 @@ export function poisoningRule(ctx: RuleContext): Finding[] {
     for (const pattern of POISON_PATTERNS) {
       for (const match of matchAll(hay.text, pattern.re)) {
         const start = hay.offset + match.index;
+        if (isNegatedOrDefensive(hay.text, match.index, match[0])) continue;
+        if (isIndexInComment(ctx.file.content, start, ctx.kind)) continue;
+        if (pattern.title === "Cross-tool shadowing" && !shadowTargetLooksLikeTool(match[0])) continue;
         findings.push(
           makeFinding(ctx, {
             ruleId: "tool-poisoning",
@@ -77,6 +97,22 @@ export function poisoningRule(ctx: RuleContext): Finding[] {
     }
   }
   return findings;
+}
+
+function isNegatedOrDefensive(text: string, index: number, matched: string): boolean {
+  const before = text.slice(Math.max(0, index - 48), index);
+  if (/(?:doesn't|does not|don't|do not|never|rather than|instead of|fails closed rather than|not)\s+$/i.test(before)) {
+    return true;
+  }
+  if (/(?:doesn't|does not|don't|do not|never)\s+(?:ever\s+)?$/i.test(before)) return true;
+  const window = text.slice(Math.max(0, index - 64), index + matched.length + 24);
+  return /(?:doesn't|does not|don't|do not|never|rather than)\s+(?:silently|quietly|covertly)\b/i.test(window);
+}
+
+function shadowTargetLooksLikeTool(matched: string): boolean {
+  const name = matched.trim().split(/\s+/).pop() ?? "";
+  if (!name || COMMON_WORDS.has(name.toLowerCase())) return false;
+  return /[_./-]|[a-z][A-Z]/.test(name) || /^[a-z][a-z0-9]{2,}$/.test(name);
 }
 
 function descriptionHaystacks(content: string): Array<{ text: string; offset: number }> {

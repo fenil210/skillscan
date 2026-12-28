@@ -2,10 +2,16 @@ import { useEffect, useMemo, useState } from "react";
 import { INDEX_ENTRIES, INDEX_SCANNED_ON, type IndexEntry, type IndexKind } from "../shared/benchmarkData";
 import { fetchPublicIndex } from "./api";
 import {
+  DEFAULT_INDEX_FILTERS,
+  facetCounts,
+  filtersAreActive,
   findingSummary,
   formatAverage,
+  optionIsDisabled,
   queryIndex,
+  showingLabel,
   summarizeEntries,
+  type GradeFilter,
   type KindFilter,
   type SortKey,
   type StatusFilter,
@@ -31,6 +37,7 @@ export function PublicIndex({
   const [entries, setEntries] = useState<IndexEntry[]>(INDEX_ENTRIES);
   const [kind, setKind] = useState<KindFilter>("all");
   const [status, setStatus] = useState<StatusFilter>("all");
+  const [grade, setGrade] = useState<GradeFilter>("any");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SortKey>("score-asc");
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -56,29 +63,25 @@ export function PublicIndex({
   const mcpSummary = useMemo(() => summarizeEntries(servers), [servers]);
   const overall = useMemo(() => summarizeEntries(entries), [entries]);
 
-  const kindFilters: Array<{ id: KindFilter; label: string }> = [
-    { id: "all", label: `All (${entries.length})` },
-    { id: "skill", label: `Agent Skills (${skills.length})` },
-    { id: "mcp", label: `MCP Servers (${servers.length})` },
-  ];
-
-  const statusFilters: Array<{ id: StatusFilter; label: string }> = [
-    { id: "all", label: "All" },
-    { id: "flagged", label: "Flagged" },
-    { id: "clean", label: `Clean (${overall.clean})` },
-    { id: "A", label: "A" },
-    { id: "BC", label: "B–C" },
-    { id: "DF", label: "D–F" },
-  ];
+  const filters = useMemo(() => ({ kind, status, grade, search }), [kind, status, grade, search]);
+  const counts = useMemo(() => facetCounts(entries, filters), [entries, filters]);
+  const filtersActive = filtersAreActive(filters);
 
   const matches = useMemo(
-    () => queryIndex(entries, { kind, status, search, sort }),
-    [entries, kind, status, search, sort],
+    () => queryIndex(entries, { ...filters, sort }),
+    [entries, filters, sort],
   );
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
-  }, [kind, status, search, sort]);
+  }, [kind, status, grade, search, sort]);
+
+  function resetFilters() {
+    setKind(DEFAULT_INDEX_FILTERS.kind);
+    setStatus(DEFAULT_INDEX_FILTERS.status);
+    setGrade(DEFAULT_INDEX_FILTERS.grade);
+    setSearch(DEFAULT_INDEX_FILTERS.search);
+  }
 
   const visible = matches.slice(0, visibleCount);
   const remaining = Math.max(0, matches.length - visible.length);
@@ -104,64 +107,76 @@ export function PublicIndex({
       </p>
 
       <div className="index-controls">
-        <div className="modes" role="tablist" aria-label="Target type">
-          {kindFilters.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={kind === item.id}
-              className={kind === item.id ? "mode active" : "mode"}
-              onClick={() => setKind(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="index-status" role="group" aria-label="Status and grade">
-          {statusFilters.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={status === item.id ? "index-chip active" : "index-chip"}
-              aria-pressed={status === item.id}
-              onClick={() => setStatus(item.id)}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-
-        <label className="index-search">
-          <span className="sr">Filter by name, repo, or rule</span>
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Filter by name, repo, or rule..."
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
+        <div className="index-filters">
+          <FilterGroup
+            label="Type"
+            value={kind}
+            onChange={setKind}
+            options={[
+              { id: "all", label: "All", count: counts.kind.all },
+              { id: "skill", label: "Skills", count: counts.kind.skill },
+              { id: "mcp", label: "MCPs", count: counts.kind.mcp },
+            ]}
           />
-        </label>
+          <FilterGroup
+            label="Status"
+            value={status}
+            onChange={setStatus}
+            options={[
+              { id: "all", label: "All", count: counts.status.all },
+              { id: "flagged", label: "Flagged", count: counts.status.flagged },
+              { id: "clean", label: "Clean", count: counts.status.clean },
+            ]}
+          />
+          <FilterGroup
+            label="Grade"
+            value={grade}
+            onChange={setGrade}
+            options={[
+              { id: "any", label: "Any", count: counts.grade.any },
+              { id: "A", label: "A", count: counts.grade.A },
+              { id: "BC", label: "B–C", count: counts.grade.BC },
+              { id: "DF", label: "D–F", count: counts.grade.DF },
+            ]}
+          />
+        </div>
 
-        <label className="index-sort">
-          <span className="sr">Sort</span>
-          <select value={sort} onChange={(event) => setSort(event.target.value as SortKey)}>
-            {SORT_OPTIONS.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="index-query">
+          <label className="index-search">
+            <span className="sr">Filter by name, repo, or rule</span>
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Filter by name, repo, or rule..."
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+            />
+          </label>
+
+          <label className="index-sort">
+            <span className="sr">Sort</span>
+            <select value={sort} onChange={(event) => setSort(event.target.value as SortKey)}>
+              {SORT_OPTIONS.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </div>
 
-      <p className="index-count" aria-live="polite">
-        {matches.length === entries.length
-          ? `${matches.length} targets`
-          : `${matches.length} of ${entries.length} targets`}
-      </p>
+      <div className="index-toolbar">
+        <p className="index-count" aria-live="polite">
+          {showingLabel(matches.length, entries.length)}
+        </p>
+        {filtersActive ? (
+          <button type="button" className="index-reset" onClick={resetFilters}>
+            Reset
+          </button>
+        ) : null}
+      </div>
 
       {matches.length === 0 ? (
         <p className="index-empty">No targets match this filter.</p>
@@ -271,6 +286,42 @@ function IndexRow({
         </div>
       ) : null}
     </article>
+  );
+}
+
+function FilterGroup<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: Array<{ id: T; label: string; count: number }>;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="index-filter">
+      <span className="index-filter-label">{label}</span>
+      <div className="modes" role="group" aria-label={label}>
+        {options.map((item) => {
+          const selected = value === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={selected}
+              disabled={optionIsDisabled(item.count, selected)}
+              className={selected ? "mode active" : "mode"}
+              onClick={() => onChange(item.id)}
+            >
+              {item.label}
+              <span className="index-filter-count">{item.count}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 

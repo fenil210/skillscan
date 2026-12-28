@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { revealHidden, type Finding, type Severity } from "@skillscan/core";
 import { fetchSamples, runScan, SEVERITIES, stageForPayload, type SampleMeta, type ScanResponse } from "./api";
 import { CRITERIA, CRITERIA_TABS, type CriteriaTab } from "./criteria";
+import { PublicIndex } from "./PublicIndex";
 import { areaTitle, displayTarget, filesScannedLabel, spokenCheck, summarizeChecks, viewFilesLabel } from "./present";
 
 type Mode = "github" | "paste";
@@ -93,6 +94,14 @@ export function App() {
     else await scanPayload({ mode: "github", url });
   }
 
+  async function scanLive(nextUrl: string) {
+    setMode("github");
+    setUrl(nextUrl);
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.getElementById("scanner")?.scrollIntoView({ block: "start", behavior: reduceMotion ? "auto" : "smooth" });
+    await scanPayload({ mode: "github", url: nextUrl });
+  }
+
   async function copy(label: string, value: string) {
     await navigator.clipboard.writeText(value);
     setCopied(label);
@@ -109,6 +118,7 @@ export function App() {
           skillscan
         </a>
         <nav className="header-links" aria-label="Project">
+          <a href="#public-index">Index</a>
           <a href="https://github.com/fenil210/skillscan#cli">CLI</a>
           <a href="https://github.com/fenil210/skillscan">GitHub</a>
         </nav>
@@ -117,7 +127,7 @@ export function App() {
       <main className="main">
         <p className="lede">Scan MCP servers and agent skills for prompt injection, tool poisoning, and secret exfiltration.</p>
 
-        <section className="composer" aria-label="Scan input" aria-busy={busy}>
+        <section className="composer" id="scanner" aria-label="Scan input" aria-busy={busy}>
           <div className="modes" role="tablist" aria-label="Input mode">
             {(["github", "paste"] as Mode[]).map((item) => (
               <button
@@ -211,8 +221,7 @@ export function App() {
           </section>
         ) : null}
 
-        {/* Benchmark index of skills and MCP servers mounts in #public-index. */}
-        <div id="public-index" />
+        <PublicIndex onScanLive={scanLive} busy={busy} />
         <WhatWeCheck />
       </main>
     </div>

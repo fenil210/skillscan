@@ -17,6 +17,9 @@ export interface ScanResponse {
   sarif: unknown;
   pin?: PinState;
   savedToPublicIndex?: boolean;
+  reportId?: string;
+  githubOwner?: string;
+  githubRepo?: string;
 }
 
 export async function fetchSamples(): Promise<SampleMeta[]> {
@@ -31,6 +34,20 @@ export async function fetchPublicIndex(): Promise<IndexEntry[]> {
   if (!res.ok) throw new Error("Failed to load public index");
   const body = (await res.json()) as PublicIndexPayload;
   return Array.isArray(body.items) ? body.items : [];
+}
+
+export async function fetchReport(id: string): Promise<unknown> {
+  const res = await fetch(`/api/reports/${encodeURIComponent(id)}`);
+  const body = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) throw new Error(body.error ?? "This report is not available.");
+  return body;
+}
+
+export async function fetchGithubReport(owner: string, repo: string): Promise<unknown> {
+  const res = await fetch(`/api/reports/github/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`);
+  const body = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) throw new Error(body.error ?? "This report is not available.");
+  return body;
 }
 
 export function stageForPayload(payload: Record<string, unknown>): string {

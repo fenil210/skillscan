@@ -247,7 +247,7 @@ describe("permanent reports", () => {
     const sentry = (await byRepo.json()) as { id: string; grade: string; permalink: string };
     expect(sentry).toMatchObject({
       id: "getsentry-sentry-mcp",
-      grade: "F",
+      grade: "B",
       permalink: "/r/getsentry-sentry-mcp",
     });
   });

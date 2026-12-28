@@ -91,3 +91,10 @@ describe("excerpt window", () => {
     expect(codePaneIsScrollable(860, 420)).toBe(true);
   });
 });
+
+describe("unicode tag reveal", () => {
+  it("keeps excerpt helpers free of em dashes", () => {
+    expect(fullFileToggleLabel(false, 12).includes("\u2014")).toBe(false);
+    expect(hiddenLinesLabel(3, "above").includes("\u2014")).toBe(false);
+  });
+});

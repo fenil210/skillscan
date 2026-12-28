@@ -1,4 +1,4 @@
-import type { IndexEntry, IndexGrade, IndexKind, IndexSeverity } from "./benchmarkData";
+import type { IndexEntry, IndexGrade, IndexKind, IndexSeverity } from "../shared/benchmarkData";
 
 export type KindFilter = "all" | IndexKind;
 export type StatusFilter = "all" | "flagged" | "clean" | "A" | "BC" | "DF";

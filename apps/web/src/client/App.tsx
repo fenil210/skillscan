@@ -19,6 +19,8 @@ export function App() {
   const [filename, setFilename] = useState("SKILL.md");
   const [content, setContent] = useState("");
   const [url, setUrl] = useState("");
+  const [saveToPublicIndex, setSaveToPublicIndex] = useState(false);
+  const [indexRefresh, setIndexRefresh] = useState(0);
   const [samples, setSamples] = useState<SampleMeta[]>([]);
   const [busy, setBusy] = useState(false);
   const [stage, setStage] = useState<string | null>(null);
@@ -76,6 +78,9 @@ export function App() {
       setScan(next);
       setSelectedId(next.result.findings[0]?.id ?? null);
       setFilter("all");
+      if (payload.mode === "github" || payload.mode === "url") {
+        setIndexRefresh((value) => value + 1);
+      }
       window.requestAnimationFrame(() => {
         document.getElementById("results")?.scrollIntoView({ block: "start" });
       });
@@ -91,7 +96,7 @@ export function App() {
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (mode === "paste") await scanPayload({ mode: "paste", filename, content });
-    else await scanPayload({ mode: "github", url });
+    else await scanPayload({ mode: "github", url, saveToPublicIndex });
   }
 
   async function scanLive(nextUrl: string) {
@@ -99,7 +104,7 @@ export function App() {
     setUrl(nextUrl);
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     document.getElementById("scanner")?.scrollIntoView({ block: "start", behavior: reduceMotion ? "auto" : "smooth" });
-    await scanPayload({ mode: "github", url: nextUrl });
+    await scanPayload({ mode: "github", url: nextUrl, saveToPublicIndex });
   }
 
   async function copy(label: string, value: string) {
@@ -163,17 +168,28 @@ export function App() {
                   </label>
                 </>
               ) : (
-                <label className="field grow">
-                  <span>Repository, folder, or file URL</span>
-                  <input
-                    value={url}
-                    onChange={(event) => setUrl(event.target.value)}
-                    placeholder="https://github.com/owner/repo/tree/main/skills/my-skill or raw file URL"
-                    spellCheck={false}
-                    autoCapitalize="off"
-                    autoCorrect="off"
-                  />
-                </label>
+                <>
+                  <label className="field grow">
+                    <span>Repository, folder, or file URL</span>
+                    <input
+                      value={url}
+                      onChange={(event) => setUrl(event.target.value)}
+                      placeholder="https://github.com/owner/repo/tree/main/skills/my-skill or raw file URL"
+                      spellCheck={false}
+                      autoCapitalize="off"
+                      autoCorrect="off"
+                    />
+                  </label>
+                  <label className="opt-in">
+                    <input
+                      type="checkbox"
+                      checked={saveToPublicIndex}
+                      disabled={busy}
+                      onChange={(event) => setSaveToPublicIndex(event.target.checked)}
+                    />
+                    <span>Add to public index</span>
+                  </label>
+                </>
               )}
             </div>
             <div className="form-actions">
@@ -221,7 +237,7 @@ export function App() {
           </section>
         ) : null}
 
-        <PublicIndex onScanLive={scanLive} busy={busy} />
+        <PublicIndex onScanLive={scanLive} busy={busy} refreshKey={indexRefresh} />
         <WhatWeCheck />
       </main>
     </div>

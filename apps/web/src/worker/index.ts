@@ -3,10 +3,12 @@ import { fetchGithubFiles, fetchGithubLockfile, githubScanTarget, isGithubInput,
 import { SAMPLES } from "./samples.js";
 import { STAGE, type PinState } from "../shared/protocol.js";
 import { fetchSafe, SsrfError } from "./ssrf.js";
+import { loadPublicIndex, savePublicScan, wantsPublicIndexSave, type PublicIndexDb } from "./publicIndex.js";
 
 export interface Env {
   ASSETS?: { fetch: typeof fetch };
   GITHUB_TOKEN?: string;
+  DB?: PublicIndexDb;
 }
 
 export interface HandlerDeps {
@@ -44,6 +46,10 @@ export async function handleRequest(request: Request, env: Env = {}, deps: Handl
     if (url.pathname === "/api/scan" && request.method === "POST") {
       return await handleScan(request, env, fetchImpl);
     }
+    if (url.pathname === "/api/public-index" && request.method === "GET") {
+      const payload = await loadPublicIndex(env.DB);
+      return json(payload, 200, { "cache-control": "public, max-age=15" });
+    }
     if (url.pathname.startsWith("/api/")) {
       return json({ error: "Not found" }, 404);
     }
@@ -69,6 +75,7 @@ interface PreparedScan {
   files: SourceFile[];
   target: string;
   lockText: string | null;
+  sourceUrl: string | null;
 }
 
 async function handleScan(request: Request, env: Env, fetchImpl: typeof fetch): Promise<Response> {
@@ -85,7 +92,7 @@ async function handleScan(request: Request, env: Env, fetchImpl: typeof fetch): 
   if (!wantsStream(request)) {
     try {
       const prepared = await collectScan(body, env, fetchImpl, () => {});
-      return json(await finalizeScan(prepared));
+      return json(await finalizeScan(prepared, body, env));
     } catch (error) {
       return scanError(error);
     }
@@ -99,7 +106,7 @@ async function handleScan(request: Request, env: Env, fetchImpl: typeof fetch): 
       };
       try {
         const prepared = await collectScan(body, env, fetchImpl, (message) => send({ type: "stage", message }));
-        send({ type: "result", ...(await finalizeScan(prepared)) });
+        send({ type: "result", ...(await finalizeScan(prepared, body, env)) });
       } catch (error) {
         send({ type: "error", error: error instanceof Error ? error.message : "Scan failed" });
       } finally {
@@ -154,7 +161,7 @@ async function collectScan(
     onStage(STAGE.paste);
     const filename = typeof body.filename === "string" && body.filename.trim() ? body.filename.trim() : "paste.txt";
     const content = typeof body.content === "string" ? body.content : "";
-    return { files: [{ path: filename, content }], target: filename, lockText: null };
+    return { files: [{ path: filename, content }], target: filename, lockText: null, sourceUrl: null };
   }
 
   if (mode === "sample") {
@@ -162,7 +169,7 @@ async function collectScan(
     const id = typeof body.id === "string" ? body.id : "";
     const sample = SAMPLES.find((item) => item.id === id);
     if (!sample) throw new HttpError("unknown sample", 404);
-    return { files: [{ path: sample.filename, content: sample.content }], target: sample.name, lockText: null };
+    return { files: [{ path: sample.filename, content: sample.content }], target: sample.name, lockText: null, sourceUrl: null };
   }
 
   const raw = typeof body.url === "string" ? body.url.trim() : "";
@@ -190,7 +197,7 @@ async function collectScan(
       throw new HttpError("No scannable skill, MCP, or source files found at that GitHub location", 404);
     }
     onStage(STAGE.check);
-    return { files, target: githubScanTarget(parsed, files), lockText };
+    return { files, target: githubScanTarget(parsed, files), lockText, sourceUrl: raw };
   }
 
   onStage(STAGE.fetchUrl);
@@ -198,18 +205,23 @@ async function collectScan(
   if (isHtmlDocument(fetched.content, fetched.contentType)) throw new HttpError(HTML_ERROR, 400);
   const filename = filenameFromUrl(fetched.url);
   onStage(STAGE.check);
-  return { files: [{ path: filename, content: fetched.content }], target: filename, lockText: null };
+  return { files: [{ path: filename, content: fetched.content }], target: filename, lockText: null, sourceUrl: raw };
 }
 
-async function finalizeScan(prepared: PreparedScan) {
+async function finalizeScan(prepared: PreparedScan, body: Record<string, unknown>, env: Env) {
   const { lockfile, pin } = resolvePin(prepared.lockText);
   const result = await scanFiles(prepared.files, { target: prepared.target, lockfile });
+  let savedToPublicIndex = false;
+  if (wantsPublicIndexSave(body.saveToPublicIndex) && prepared.sourceUrl) {
+    savedToPublicIndex = await savePublicScan(env.DB, prepared.sourceUrl, result, prepared.files);
+  }
   return {
     result,
     files: prepared.files,
     markdown: toMarkdown(result),
     sarif: toSarif(result),
     pin,
+    savedToPublicIndex,
   };
 }
 
@@ -245,10 +257,10 @@ function filenameFromUrl(raw: string): string {
   }
 }
 
-function json(data: unknown, status = 200): Response {
+function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8", ...corsHeaders() },
+    headers: { "content-type": "application/json; charset=utf-8", ...corsHeaders(), ...extraHeaders },
   });
 }
 

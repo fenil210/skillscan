@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { INDEX_ENTRIES, INDEX_SCANNED_ON, type IndexEntry, type IndexKind } from "./benchmarkData";
+import { INDEX_ENTRIES, INDEX_SCANNED_ON, type IndexEntry, type IndexKind } from "../shared/benchmarkData";
+import { fetchPublicIndex } from "./api";
 import {
   findingSummary,
   formatAverage,
@@ -12,28 +13,22 @@ import {
 
 const PAGE_SIZE = 25;
 
-const KIND_FILTERS: Array<{ id: KindFilter; label: string }> = [
-  { id: "all", label: "All (200)" },
-  { id: "skill", label: "Agent Skills (100)" },
-  { id: "mcp", label: "MCP Servers (100)" },
-];
-
-const STATUS_FILTERS: Array<{ id: StatusFilter; label: string }> = [
-  { id: "all", label: "All" },
-  { id: "flagged", label: "Flagged" },
-  { id: "clean", label: "Clean (100)" },
-  { id: "A", label: "A" },
-  { id: "BC", label: "B–C" },
-  { id: "DF", label: "D–F" },
-];
-
 const SORT_OPTIONS: Array<{ id: SortKey; label: string }> = [
   { id: "score-asc", label: "Lowest score first" },
   { id: "score-desc", label: "Highest score first" },
   { id: "name", label: "Name A–Z" },
 ];
 
-export function PublicIndex({ onScanLive, busy }: { onScanLive: (url: string) => void; busy: boolean }) {
+export function PublicIndex({
+  onScanLive,
+  busy,
+  refreshKey,
+}: {
+  onScanLive: (url: string) => void;
+  busy: boolean;
+  refreshKey: number;
+}) {
+  const [entries, setEntries] = useState<IndexEntry[]>(INDEX_ENTRIES);
   const [kind, setKind] = useState<KindFilter>("all");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [search, setSearch] = useState("");
@@ -41,15 +36,44 @@ export function PublicIndex({ onScanLive, busy }: { onScanLive: (url: string) =>
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const skills = useMemo(() => INDEX_ENTRIES.filter((entry) => entry.kind === "skill"), []);
-  const servers = useMemo(() => INDEX_ENTRIES.filter((entry) => entry.kind === "mcp"), []);
+  useEffect(() => {
+    let cancelled = false;
+    fetchPublicIndex()
+      .then((items) => {
+        if (!cancelled && items.length > 0) setEntries(items);
+      })
+      .catch(() => {
+        if (!cancelled) setEntries((current) => (current.length > 0 ? current : INDEX_ENTRIES));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey]);
+
+  const skills = useMemo(() => entries.filter((entry) => entry.kind === "skill"), [entries]);
+  const servers = useMemo(() => entries.filter((entry) => entry.kind === "mcp"), [entries]);
   const skillSummary = useMemo(() => summarizeEntries(skills), [skills]);
   const mcpSummary = useMemo(() => summarizeEntries(servers), [servers]);
-  const overall = useMemo(() => summarizeEntries(INDEX_ENTRIES), []);
+  const overall = useMemo(() => summarizeEntries(entries), [entries]);
+
+  const kindFilters: Array<{ id: KindFilter; label: string }> = [
+    { id: "all", label: `All (${entries.length})` },
+    { id: "skill", label: `Agent Skills (${skills.length})` },
+    { id: "mcp", label: `MCP Servers (${servers.length})` },
+  ];
+
+  const statusFilters: Array<{ id: StatusFilter; label: string }> = [
+    { id: "all", label: "All" },
+    { id: "flagged", label: "Flagged" },
+    { id: "clean", label: `Clean (${overall.clean})` },
+    { id: "A", label: "A" },
+    { id: "BC", label: "B–C" },
+    { id: "DF", label: "D–F" },
+  ];
 
   const matches = useMemo(
-    () => queryIndex(INDEX_ENTRIES, { kind, status, search, sort }),
-    [kind, status, search, sort],
+    () => queryIndex(entries, { kind, status, search, sort }),
+    [entries, kind, status, search, sort],
   );
 
   useEffect(() => {
@@ -65,7 +89,7 @@ export function PublicIndex({ onScanLive, busy }: { onScanLive: (url: string) =>
       <p className="index-lede">
         {INDEX_SCANNED_ON}
         <span className="dot"> · </span>
-        100 Agent Skills · 100 MCP Servers
+        {skills.length} Agent Skills · {servers.length} MCP Servers
         <span className="dot"> · </span>
         {overall.clean} clean · {overall.flagged} flagged
       </p>
@@ -81,7 +105,7 @@ export function PublicIndex({ onScanLive, busy }: { onScanLive: (url: string) =>
 
       <div className="index-controls">
         <div className="modes" role="tablist" aria-label="Target type">
-          {KIND_FILTERS.map((item) => (
+          {kindFilters.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -96,7 +120,7 @@ export function PublicIndex({ onScanLive, busy }: { onScanLive: (url: string) =>
         </div>
 
         <div className="index-status" role="group" aria-label="Status and grade">
-          {STATUS_FILTERS.map((item) => (
+          {statusFilters.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -134,9 +158,9 @@ export function PublicIndex({ onScanLive, busy }: { onScanLive: (url: string) =>
       </div>
 
       <p className="index-count" aria-live="polite">
-        {matches.length === INDEX_ENTRIES.length
+        {matches.length === entries.length
           ? `${matches.length} targets`
-          : `${matches.length} of ${INDEX_ENTRIES.length} targets`}
+          : `${matches.length} of ${entries.length} targets`}
       </p>
 
       {matches.length === 0 ? (
@@ -183,7 +207,8 @@ function IndexRow({
   onToggle: () => void;
   onScanLive: (url: string) => void;
 }) {
-  const panelId = `index-detail-${entry.id}`;
+  const panelId = `index-detail-${cssSafe(entry.id)}`;
+  const github = isGithubHref(entry.githubUrl);
   return (
     <article className={expanded ? "index-item open" : "index-item"}>
       <div className="index-row">
@@ -240,7 +265,7 @@ function IndexRow({
               Scan live
             </button>
             <a className="index-github" href={entry.githubUrl} target="_blank" rel="noreferrer">
-              Open on GitHub
+              {github ? "Open on GitHub" : "Open"}
             </a>
           </div>
         </div>
@@ -251,4 +276,17 @@ function IndexRow({
 
 function kindLabel(kind: IndexKind): string {
   return kind === "skill" ? "Skill" : "MCP";
+}
+
+function isGithubHref(href: string): boolean {
+  try {
+    const host = new URL(href).hostname.replace(/^www\./, "").toLowerCase();
+    return host === "github.com" || host === "raw.githubusercontent.com";
+  } catch {
+    return false;
+  }
+}
+
+function cssSafe(value: string): string {
+  return value.replace(/[^A-Za-z0-9_-]+/g, "-");
 }

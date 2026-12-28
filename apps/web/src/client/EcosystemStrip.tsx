@@ -22,11 +22,11 @@ export function EcosystemStrip({
         <h2 id="ecosystem-title">State of the ecosystem</h2>
         <p className="ecosystem-stats">
           <span>{dist.total} targets</span>
-          <span className="dot">·</span>
+          <span className="dot"> · </span>
           <span>{dist.clean} clean</span>
-          <span className="dot">·</span>
+          <span className="dot"> · </span>
           <span>{dist.flagged} flagged</span>
-          <span className="dot">·</span>
+          <span className="dot"> · </span>
           <span>avg {formatAverage(dist.averageScore)}</span>
         </p>
       </div>
@@ -61,7 +61,7 @@ export function EcosystemStrip({
       <p className="grade-legend">
         {BUCKETS.map((bucket, index) => (
           <span key={bucket}>
-            {index > 0 ? <span className="dot">·</span> : null}
+            {index > 0 ? <span className="dot"> · </span> : null}
             <button
               type="button"
               className={selected === bucket ? `grade-legend-btn ${bucket} active` : `grade-legend-btn ${bucket}`}

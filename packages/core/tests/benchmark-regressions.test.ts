@@ -96,6 +96,22 @@ describe("unpinned-remote-package", () => {
     ]);
     expect(result.findings.filter((f) => f.ruleId === "unpinned-remote-package")).toEqual([]);
   });
+
+  it("does not flag uvx or npx mentioned in prose troubleshooting text", async () => {
+    const result = await scanFiles([
+      file(
+        "README.md",
+        [
+          "### MCP ElevenLabs: spawn uvx ENOENT",
+          "if uvx fails with ENOENT entirely and pipx is unavailable, install Python first.",
+          "MCP clients may use a bare `\"command\": \"uvx\"` and still fail with **ENOENT** on GUI launches.",
+          "On locked-down machines you can skip uvx entirely with pipx instead.",
+          "The unsigned launcher that uvx and pipx create may need a full path.",
+        ].join("\n"),
+      ),
+    ]);
+    expect(result.findings.filter((f) => f.ruleId === "unpinned-remote-package")).toEqual([]);
+  });
 });
 
 describe("audited false positives", () => {

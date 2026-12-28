@@ -56,9 +56,24 @@ export async function injectOgMeta(asset: Response, meta: OgMeta): Promise<Respo
           element.setInnerContent(meta.title);
         },
       })
+      .on('meta[property^="og:"]', {
+        element(element) {
+          element.remove();
+        },
+      })
+      .on('meta[name^="twitter:"]', {
+        element(element) {
+          element.remove();
+        },
+      })
       .on('meta[name="description"]', {
         element(element) {
-          element.setAttribute("content", meta.description);
+          element.remove();
+        },
+      })
+      .on('link[rel="canonical"]', {
+        element(element) {
+          element.remove();
         },
       })
       .on("head", {
@@ -97,6 +112,7 @@ function ogTags(meta: OgMeta): string {
   const canonical = escapeHtml(meta.canonical);
   return [
     `<link rel="canonical" href="${canonical}">`,
+    `<meta name="description" content="${description}">`,
     `<meta property="og:title" content="${title}">`,
     `<meta property="og:description" content="${description}">`,
     `<meta property="og:image" content="${image}">`,
@@ -110,14 +126,19 @@ function ogTags(meta: OgMeta): string {
 
 function rewriteHtmlString(html: string, meta: OgMeta): string {
   let next = html.replace(/<title>[^<]*<\/title>/i, `<title>${escapeHtml(meta.title)}</title>`);
-  if (/<meta\s+name="description"/i.test(next)) {
-    next = next.replace(
-      /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
-      `<meta name="description" content="${escapeHtml(meta.description)}" />`,
-    );
+  next = stripInjectedSocialMeta(next);
+  if (/<\/head>/i.test(next)) {
+    return next.replace(/<\/head>/i, `${ogTags(meta)}<meta name="description" content="${escapeHtml(meta.description)}" />\n</head>`);
   }
-  if (/<\/head>/i.test(next)) return next.replace(/<\/head>/i, `${ogTags(meta)}</head>`);
-  return `${ogTags(meta)}${next}`;
+  return `${ogTags(meta)}<meta name="description" content="${escapeHtml(meta.description)}" />\n${next}`;
+}
+
+function stripInjectedSocialMeta(html: string): string {
+  return html
+    .replace(/<meta\s+property="og:[^"]*"[^>]*\/?>\s*/gi, "")
+    .replace(/<meta\s+name="twitter:[^"]*"[^>]*\/?>\s*/gi, "")
+    .replace(/<meta\s+name="description"[^>]*\/?>\s*/gi, "")
+    .replace(/<link\s+rel="canonical"[^>]*\/?>\s*/gi, "");
 }
 
 function escapeHtml(value: string): string {

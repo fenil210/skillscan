@@ -7,13 +7,25 @@ const INDEX_HTML = `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>skillscan</title>
+    <title>SkillScan: scan MCP servers and agent skills</title>
     <meta name="description" content="Scan MCP servers and agent skills for prompt injection, tool poisoning, and secret exfiltration." />
+    <meta property="og:title" content="SkillScan: scan MCP servers and agent skills" />
+    <meta property="og:description" content="Scan MCP servers and agent skills for prompt injection, tool poisoning, and secret exfiltration." />
+    <meta property="og:image" content="https://skillscan.knocklane.dev/og/home.png" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="SkillScan: scan MCP servers and agent skills" />
+    <meta name="twitter:description" content="Scan MCP servers and agent skills for prompt injection, tool poisoning, and secret exfiltration." />
+    <meta name="twitter:image" content="https://skillscan.knocklane.dev/og/home.png" />
   </head>
   <body>
     <div id="root"></div>
   </body>
 </html>`;
+
+function countMetaTags(html: string, needle: string): number {
+  return html.split(needle).length - 1;
+}
 
 const HOME_PNG = readFileSync(new URL("../public/og/home.png", import.meta.url));
 
@@ -138,6 +150,10 @@ describe("html open graph injection", () => {
     expect(html).toContain('property="og:image" content="https://skillscan.test/og/home.png"');
     expect(html).toContain('name="twitter:card" content="summary_large_image"');
     expect(html).toContain('rel="canonical" href="https://skillscan.test/"');
+    expect(countMetaTags(html, 'property="og:title"')).toBe(1);
+    expect(countMetaTags(html, 'property="og:description"')).toBe(1);
+    expect(countMetaTags(html, 'property="og:image"')).toBe(1);
+    expect(countMetaTags(html, 'name="twitter:card"')).toBe(1);
   });
 
   it("injects report meta tags on GET /r/:id with a PNG og:image", async () => {
@@ -150,5 +166,9 @@ describe("html open graph injection", () => {
     expect(html).toContain('name="twitter:card" content="summary_large_image"');
     expect(html).toContain('rel="canonical" href="https://skillscan.test/r/anthropics-skills-pdf"');
     expect(html).toMatch(/\.png"/);
+    expect(countMetaTags(html, 'property="og:title"')).toBe(1);
+    expect(countMetaTags(html, 'property="og:description"')).toBe(1);
+    expect(countMetaTags(html, 'property="og:image"')).toBe(1);
+    expect(countMetaTags(html, 'name="twitter:card"')).toBe(1);
   });
 });

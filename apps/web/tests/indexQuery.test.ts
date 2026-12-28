@@ -42,13 +42,13 @@ describe("public index data", () => {
     const skills = summarizeEntries(INDEX_ENTRIES.filter((entry) => entry.kind === "skill"));
     const servers = summarizeEntries(INDEX_ENTRIES.filter((entry) => entry.kind === "mcp"));
     const overall = summarizeEntries(INDEX_ENTRIES);
-    expect(skills).toMatchObject({ total: 100, clean: 85, flagged: 15 });
-    expect(servers).toMatchObject({ total: 100, clean: 23, flagged: 77 });
-    expect(overall).toMatchObject({ total: 200, clean: 108, flagged: 92 });
-    expect(formatAverage(skills.averageScore)).toBe("98");
-    expect(formatAverage(servers.averageScore)).toBe("89.3");
-    expect(skills.averageScore).toBeCloseTo(97.99, 2);
-    expect(servers.averageScore).toBeCloseTo(89.29, 2);
+    expect(skills).toMatchObject({ total: 100, clean: 80, flagged: 20 });
+    expect(servers).toMatchObject({ total: 100, clean: 25, flagged: 75 });
+    expect(overall).toMatchObject({ total: 200, clean: 105, flagged: 95 });
+    expect(formatAverage(skills.averageScore)).toBe("96");
+    expect(formatAverage(servers.averageScore)).toBe("90.2");
+    expect(skills.averageScore).toBeCloseTo(96.01, 2);
+    expect(servers.averageScore).toBeCloseTo(90.21, 2);
   });
 
   it("rewrites only the deprecation-only MCP descriptions", () => {
@@ -69,9 +69,9 @@ describe("public index query", () => {
   it("filters by type, status, grade, and search", () => {
     expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, kind: "skill" })).toHaveLength(100);
     expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, kind: "mcp" })).toHaveLength(100);
-    expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, status: "clean" })).toHaveLength(108);
-    expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, status: "flagged" })).toHaveLength(92);
-    expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, kind: "skill", status: "flagged" })).toHaveLength(15);
+    expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, status: "clean" })).toHaveLength(105);
+    expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, status: "flagged" })).toHaveLength(95);
+    expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, kind: "skill", status: "flagged" })).toHaveLength(20);
     expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, grade: "A" }).every((entry) => entry.grade === "A")).toBe(true);
     expect(
       filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, grade: "BC" }).every((entry) => entry.grade === "B" || entry.grade === "C"),
@@ -88,7 +88,7 @@ describe("public index query", () => {
 
   it("applies status and grade together and keeps contradictory pairs empty", () => {
     const cleanA = filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, status: "clean", grade: "A" });
-    expect(cleanA).toHaveLength(108);
+    expect(cleanA).toHaveLength(105);
     expect(cleanA.every((entry) => isClean(entry) && entry.grade === "A")).toBe(true);
     expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, status: "clean", grade: "BC" })).toHaveLength(0);
     expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, status: "clean", grade: "DF" })).toHaveLength(0);
@@ -98,12 +98,12 @@ describe("public index query", () => {
 
   it("reports live facet counts and disables zero-count options that are not selected", () => {
     const open = facetCounts(INDEX_ENTRIES, DEFAULT_INDEX_FILTERS);
-    expect(open.status.clean).toBe(108);
+    expect(open.status.clean).toBe(105);
     expect(open.grade.A).toBeGreaterThan(0);
     const clean = facetCounts(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, status: "clean" });
     expect(clean.grade.BC).toBe(0);
     expect(clean.grade.DF).toBe(0);
-    expect(clean.grade.A).toBe(108);
+    expect(clean.grade.A).toBe(105);
     expect(optionIsDisabled(clean.grade.BC, false)).toBe(true);
     expect(optionIsDisabled(clean.grade.A, false)).toBe(false);
     const mid = facetCounts(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, grade: "BC" });

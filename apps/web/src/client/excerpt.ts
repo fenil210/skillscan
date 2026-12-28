@@ -76,6 +76,10 @@ export function fullFileToggleLabel(fullFile: boolean, totalLines: number): stri
   return fullFile ? "Show excerpt" : `Show full file (${totalLines} lines)`;
 }
 
+export function codePaneIsScrollable(scrollHeight: number, clientHeight: number): boolean {
+  return scrollHeight - clientHeight > 1;
+}
+
 function normalizeCount(value: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.trunc(value));

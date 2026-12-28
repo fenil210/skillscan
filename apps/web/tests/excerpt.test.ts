@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   EXCERPT_RADIUS,
   SHORT_FILE_LINES,
+  codePaneIsScrollable,
   fullFileToggleLabel,
   hiddenLinesLabel,
   isFlaggedLine,
@@ -83,5 +84,10 @@ describe("excerpt window", () => {
     expect(fullFileToggleLabel(true, 120)).toBe("Show excerpt");
     expect(hiddenLinesLabel(314, "above")).toBe("··· 314 lines above");
     expect(hiddenLinesLabel(1, "below")).toBe("··· 1 line below");
+  });
+
+  it("treats an unconstrained mobile code pane as page-scrolled rather than pane-scrolled", () => {
+    expect(codePaneIsScrollable(420, 420)).toBe(false);
+    expect(codePaneIsScrollable(860, 420)).toBe(true);
   });
 });

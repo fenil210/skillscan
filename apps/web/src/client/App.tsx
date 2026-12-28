@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { revealHidden, type Finding, type Severity } from "@skillscan/core";
 import { fetchSamples, runScan, SEVERITIES, stageForPayload, type SampleMeta, type ScanResponse } from "./api";
 import { CRITERIA, CRITERIA_TABS, type CriteriaTab } from "./criteria";
-import { fullFileToggleLabel, hiddenLinesLabel, isFlaggedLine, lineWindow } from "./excerpt";
+import { codePaneIsScrollable, fullFileToggleLabel, hiddenLinesLabel, isFlaggedLine, lineWindow } from "./excerpt";
 import { PublicIndex } from "./PublicIndex";
 import { areaTitle, displayTarget, filesScannedLabel, spokenCheck, summarizeChecks, viewFilesLabel } from "./present";
 import { applyTheme, persistTheme, readStoredTheme, themeToggleLabel, toggleTheme, type Theme } from "./theme";
@@ -536,9 +536,14 @@ function FindingDetail({ finding, content }: { finding: Finding; content: string
       pane.scrollTop = 0;
       return;
     }
-    const paneRect = pane.getBoundingClientRect();
-    const lineRect = line.getBoundingClientRect();
-    pane.scrollTop += lineRect.top - paneRect.top - pane.clientHeight / 2 + lineRect.height / 2;
+    if (codePaneIsScrollable(pane.scrollHeight, pane.clientHeight)) {
+      const paneRect = pane.getBoundingClientRect();
+      const lineRect = line.getBoundingClientRect();
+      pane.scrollTop += lineRect.top - paneRect.top - pane.clientHeight / 2 + lineRect.height / 2;
+      return;
+    }
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    line.scrollIntoView({ block: "center", behavior: reduceMotion ? "auto" : "smooth" });
   }, [finding.id, excerpt.fullFile, excerpt.startLine, content]);
 
   function showFullFile() {

@@ -102,6 +102,37 @@ export async function loadPublicIndex(db: PublicIndexDb | undefined): Promise<Pu
   }
 }
 
+export async function loadPublicScanRows(db: PublicIndexDb | undefined): Promise<PublicScanRow[]> {
+  if (!db) return [];
+  try {
+    return await listPublicScans(db);
+  } catch {
+    return [];
+  }
+}
+
+export async function findPublicScanRow(
+  db: PublicIndexDb | undefined,
+  canonicalUrl: string,
+): Promise<PublicScanRow | null> {
+  if (!db) return null;
+  try {
+    const result = await db
+      .prepare(
+        `SELECT canonical_url, display_url, name, owner, target_type, score, grade, status,
+                findings_count, findings_json, files_scanned, scanned_at, scan_count
+         FROM public_scans
+         WHERE canonical_url = ?
+         LIMIT 1`,
+      )
+      .bind(canonicalUrl)
+      .all<PublicScanRow>();
+    return result.results?.[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function upsertPublicScan(db: PublicIndexDb, record: PublicScanRecord): Promise<void> {
   await db
     .prepare(UPSERT_SQL)

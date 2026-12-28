@@ -1,8 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { revealHidden, type Finding, type Severity } from "@skillscan/core";
 import { fetchSamples, runScan, SEVERITIES, type SampleMeta, type ScanResponse } from "./api";
 
 type Mode = "paste" | "url" | "github";
+
+const MODE_LABEL: Record<Mode, string> = {
+  paste: "Paste",
+  url: "URL",
+  github: "GitHub",
+};
+
+const MARKER = /\[(?:ZWSP|ZWNJ|ZWJ|WJ|BOM|SHY|CGJ|ALM|MVS|LRM|RLM|LRE|RLE|PDF|LRO|RLO|FA|IT|IS|IP|LRI|RLI|FSI|PDI)\]/g;
 
 export function App() {
   const [mode, setMode] = useState<Mode>("paste");
@@ -16,18 +24,39 @@ export function App() {
   const [filter, setFilter] = useState<Severity | "all">("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    fetchSamples().then(setSamples).catch((err: unknown) => setError(err instanceof Error ? err.message : "Failed to load samples"));
+    fetchSamples()
+      .then(setSamples)
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : "Could not load samples"));
   }, []);
 
   const findings = useMemo(() => {
     if (!scan) return [];
-    return scan.result.findings.filter((f) => filter === "all" || f.severity === filter);
+    return scan.result.findings.filter((finding) => filter === "all" || finding.severity === filter);
   }, [scan, filter]);
 
-  const selected = findings.find((f) => f.id === selectedId) ?? findings[0] ?? null;
-  const selectedFile = scan?.files.find((f) => f.path === selected?.file) ?? scan?.files[0] ?? null;
+  const selected = findings.find((finding) => finding.id === selectedId) ?? findings[0] ?? null;
+  const selectedFile = scan?.files.find((file) => file.path === selected?.file) ?? scan?.files[0] ?? null;
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (!findings.length) return;
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === "TEXTAREA" || target.tagName === "INPUT")) return;
+      event.preventDefault();
+      const index = Math.max(0, findings.findIndex((finding) => finding.id === selected?.id));
+      const next = event.key === "ArrowDown" ? Math.min(findings.length - 1, index + 1) : Math.max(0, index - 1);
+      const finding = findings[next];
+      if (!finding) return;
+      setSelectedId(finding.id);
+      listRef.current?.querySelector<HTMLElement>(`[data-finding-id="${cssEscape(finding.id)}"]`)?.focus();
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [findings, selected?.id]);
 
   async function scanPayload(payload: Record<string, unknown>) {
     setBusy(true);
@@ -38,7 +67,7 @@ export function App() {
       setSelectedId(next.result.findings[0]?.id ?? null);
       setFilter("all");
       window.requestAnimationFrame(() => {
-        document.getElementById("results")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        document.getElementById("results")?.scrollIntoView({ block: "start" });
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Scan failed");
@@ -56,178 +85,294 @@ export function App() {
   async function copy(label: string, value: string) {
     await navigator.clipboard.writeText(value);
     setCopied(label);
-    window.setTimeout(() => setCopied(null), 1200);
+    window.setTimeout(() => setCopied((current) => (current === label ? null : current)), 1500);
   }
 
+  const visibleCounts = scan
+    ? SEVERITIES.filter((severity) => scan.result.counts[severity] > 0)
+    : [];
+
   return (
-    <div className="shell">
-      <header className="top">
-        <div>
-          <div className="brand">skillscan</div>
-          <div className="sub">MCP and agent skill audit</div>
-        </div>
-        <div className="top-meta">static analysis · no execution</div>
+    <div className="app">
+      <header className="header">
+        <a className="wordmark" href="/">
+          skillscan
+        </a>
+        <nav className="header-links" aria-label="Project">
+          <a href="https://github.com/fenil210/skillscan#cli">CLI</a>
+          <a href="https://github.com/fenil210/skillscan">GitHub</a>
+        </nav>
       </header>
 
-      <section className="panel input-panel">
-        <div className="tabs" role="tablist">
-          {(["paste", "url", "github"] as Mode[]).map((item) => (
-            <button key={item} className={mode === item ? "tab active" : "tab"} onClick={() => setMode(item)} type="button">
-              {item === "paste" ? "Paste" : item === "url" ? "URL" : "GitHub"}
-            </button>
-          ))}
-        </div>
-        <form onSubmit={onSubmit}>
-          {mode === "paste" ? (
-            <>
-              <label className="field">
-                <span>Filename</span>
-                <input value={filename} onChange={(e) => setFilename(e.target.value)} spellCheck={false} />
-              </label>
-              <label className="field">
-                <span>Content</span>
-                <textarea
-                  value={content}
-                  onChange={(e) => setContent(e.target.value)}
-                  placeholder="Paste SKILL.md, mcp.json, or MCP server source"
-                  spellCheck={false}
-                />
-              </label>
-            </>
-          ) : (
-            <label className="field">
-              <span>{mode === "github" ? "GitHub repository or file URL" : "HTTPS URL to SKILL.md or mcp.json"}</span>
-              <input
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder={mode === "github" ? "https://github.com/owner/repo" : "https://example.com/SKILL.md"}
-                spellCheck={false}
-              />
-            </label>
-          )}
-          <div className="actions">
-            <button className="primary" type="submit" disabled={busy}>
-              {busy ? "Scanning…" : "Scan"}
-            </button>
-            {error ? <span className="error">{error}</span> : null}
-          </div>
-        </form>
-        <div className="samples">
-          {samples.map((sample) => (
-            <button
-              key={sample.id}
-              type="button"
-              className="sample"
-              onClick={() => scanPayload({ mode: "sample", id: sample.id })}
-              disabled={busy}
-            >
-              <strong>{sample.name}</strong>
-              <span>{sample.summary}</span>
-            </button>
-          ))}
-        </div>
-      </section>
+      <main className="main">
+        <p className="lede">Scan MCP servers and agent skills for prompt injection, tool poisoning, and secret exfiltration.</p>
 
-      {scan ? (
-        <section className="results" id="results">
-          <div className="scorebar panel">
-            <div className={`grade grade-${scan.result.grade}`}>{scan.result.grade}</div>
-            <div>
-              <div className="score">{scan.result.score}<span>/100</span></div>
-              <div className="sub">Trust score · {scan.result.filesScanned} file(s) · {scan.result.target}</div>
+        <section className="composer" aria-label="Scan input">
+          <div className="modes" role="tablist" aria-label="Input mode">
+            {(["paste", "url", "github"] as Mode[]).map((item) => (
+              <button
+                key={item}
+                type="button"
+                role="tab"
+                aria-selected={mode === item}
+                className={mode === item ? "mode active" : "mode"}
+                onClick={() => setMode(item)}
+              >
+                {MODE_LABEL[item]}
+              </button>
+            ))}
+          </div>
+
+          <form className="form" onSubmit={onSubmit}>
+            <div className="form-body">
+              {mode === "paste" ? (
+                <>
+                  <label className="field">
+                    <span>Filename</span>
+                    <input value={filename} onChange={(event) => setFilename(event.target.value)} spellCheck={false} />
+                  </label>
+                  <label className="field grow">
+                    <span>Content</span>
+                    <textarea
+                      value={content}
+                      onChange={(event) => setContent(event.target.value)}
+                      placeholder="Paste SKILL.md, mcp.json, or MCP server source"
+                      spellCheck={false}
+                    />
+                  </label>
+                </>
+              ) : (
+                <label className="field grow">
+                  <span>{mode === "github" ? "Repository or file URL" : "File URL"}</span>
+                  <input
+                    value={url}
+                    onChange={(event) => setUrl(event.target.value)}
+                    placeholder={mode === "github" ? "https://github.com/owner/repo" : "https://example.com/SKILL.md"}
+                    spellCheck={false}
+                  />
+                </label>
+              )}
             </div>
-            <div className="counts">
-              {SEVERITIES.map((severity) => (
-                <button
-                  key={severity}
-                  type="button"
-                  className={filter === severity ? `count ${severity} active` : `count ${severity}`}
-                  onClick={() => setFilter(filter === severity ? "all" : severity)}
-                >
-                  <b>{scan.result.counts[severity]}</b>
-                  {severity}
+            <div className="form-actions">
+              <button className="scan" type="submit" disabled={busy}>
+                {busy ? "Scanning" : "Scan"}
+              </button>
+              <p className="error" role="status">
+                {error ?? ""}
+              </p>
+            </div>
+          </form>
+
+          <p className="samples">
+            <span>Try a sample:</span>
+            {samples.map((sample, index) => (
+              <span key={sample.id}>
+                {index > 0 ? <span className="sep">·</span> : null}
+                <button type="button" className="sample" disabled={busy} onClick={() => scanPayload({ mode: "sample", id: sample.id })}>
+                  {sample.name}
                 </button>
-              ))}
-            </div>
-            <div className="exports">
-              <button type="button" onClick={() => copy("markdown", scan.markdown)}>
-                {copied === "markdown" ? "Copied" : "Copy Markdown"}
-              </button>
-              <button type="button" onClick={() => copy("json", JSON.stringify(scan.result, null, 2))}>
-                {copied === "json" ? "Copied" : "Copy JSON"}
-              </button>
-              <button type="button" onClick={() => copy("sarif", JSON.stringify(scan.sarif, null, 2))}>
-                {copied === "sarif" ? "Copied" : "Copy SARIF"}
-              </button>
-            </div>
-          </div>
+              </span>
+            ))}
+          </p>
+        </section>
 
-          <div className="split">
-            <div className="panel findings">
-              <div className="panel-h">Findings {filter !== "all" ? `· ${filter}` : ""}</div>
-              {findings.length === 0 ? (
-                <div className="empty">{filter === "all" ? "No findings." : "No findings at this filter."}</div>
-              ) : (
-                findings.map((finding) => (
-                  <button
-                    key={finding.id}
-                    type="button"
-                    className={selected?.id === finding.id ? "finding active" : "finding"}
-                    onClick={() => setSelectedId(finding.id)}
-                  >
-                    <span className={`sev ${finding.severity}`}>{finding.severity}</span>
-                    <span className="finding-title">{finding.title}</span>
-                    <span className="finding-loc">
-                      {finding.file}:{finding.span.startLine}:{finding.span.startColumn}
+        {scan ? (
+          <section className="results" id="results" aria-live="polite">
+            <div className="verdict">
+              <div className="verdict-main">
+                <p className={`score grade-${scan.result.grade}`}>
+                  <span className="score-num">{scan.result.score}</span>
+                  <span className="score-den">/100</span>
+                </p>
+                <div className="verdict-copy">
+                  <p className="verdict-title">
+                    {scan.result.findings.length === 0 ? "No findings" : `${scan.result.findings.length} finding${scan.result.findings.length === 1 ? "" : "s"}`}
+                    <span className="grade-label">Grade {scan.result.grade}</span>
+                  </p>
+                  <p className="verdict-meta">
+                    {scan.result.filesScanned} file{scan.result.filesScanned === 1 ? "" : "s"}
+                    <span className="dot">·</span>
+                    <span className="target" title={scan.result.target}>
+                      {scan.result.target}
                     </span>
-                  </button>
-                ))
-              )}
+                  </p>
+                  {visibleCounts.length > 0 ? (
+                    <p className="severity-line">
+                      {visibleCounts.map((severity, index) => (
+                        <span key={severity}>
+                          {index > 0 ? <span className="dot">·</span> : null}
+                          <button
+                            type="button"
+                            className={filter === severity ? `sev-filter ${severity} active` : `sev-filter ${severity}`}
+                            onClick={() => setFilter(filter === severity ? "all" : severity)}
+                          >
+                            <span className={`pip ${severity}`} aria-hidden="true" />
+                            {scan.result.counts[severity]} {severity}
+                          </button>
+                        </span>
+                      ))}
+                    </p>
+                  ) : (
+                    <p className="severity-line clean">Clean pass</p>
+                  )}
+                </div>
+              </div>
+              <div className="exports">
+                <button type="button" className="export" onClick={() => copy("markdown", scan.markdown)}>
+                  {copied === "markdown" ? "Copied" : "Markdown"}
+                </button>
+                <button type="button" className="export" onClick={() => copy("json", JSON.stringify(scan.result, null, 2))}>
+                  {copied === "json" ? "Copied" : "JSON"}
+                </button>
+                <button type="button" className="export" onClick={() => copy("sarif", JSON.stringify(scan.sarif, null, 2))}>
+                  {copied === "sarif" ? "Copied" : "SARIF"}
+                </button>
+              </div>
             </div>
-            <div className="panel evidence">
-              <div className="panel-h">Evidence</div>
-              {selected && selectedFile ? (
-                <Evidence finding={selected} content={selectedFile.content} />
-              ) : (
-                <div className="empty">Select a finding to inspect the source.</div>
-              )}
-            </div>
-          </div>
-        </section>
-      ) : (
-        <section className="panel hint">
-          Paste a skill or MCP file, fetch a public URL, or run one of the built-in samples. Findings include exact spans, hidden Unicode markers, and a concrete fix.
-        </section>
-      )}
+
+            {scan.result.findings.length === 0 ? (
+              <div className="clean-state">
+                <p>No issues matched the current rules.</p>
+              </div>
+            ) : (
+              <div className="inspector">
+                <div className="rail" ref={listRef} role="listbox" aria-label="Findings">
+                  {findings.length === 0 ? (
+                    <p className="rail-empty">No findings at this filter.</p>
+                  ) : (
+                    findings.map((finding) => (
+                      <button
+                        key={finding.id}
+                        type="button"
+                        role="option"
+                        data-finding-id={finding.id}
+                        aria-selected={selected?.id === finding.id}
+                        className={selected?.id === finding.id ? "finding active" : "finding"}
+                        onClick={() => setSelectedId(finding.id)}
+                      >
+                        <span className={`pip ${finding.severity}`} aria-hidden="true" />
+                        <span className="finding-text">
+                          <span className="finding-title">{finding.title}</span>
+                          <span className="finding-loc">
+                            {finding.file}:{finding.span.startLine}:{finding.span.startColumn}
+                          </span>
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+                <div className="detail">
+                  {selected && selectedFile ? (
+                    <FindingDetail finding={selected} content={selectedFile.content} />
+                  ) : (
+                    <p className="rail-empty">Select a finding to inspect the source.</p>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+        ) : null}
+      </main>
     </div>
   );
 }
 
-function Evidence({ finding, content }: { finding: Finding; content: string }) {
+function FindingDetail({ finding, content }: { finding: Finding; content: string }) {
   const lines = content.split("\n");
+  const hitRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const line = hitRef.current;
+    const pane = line?.parentElement;
+    if (!line || !pane) return;
+    pane.scrollTop = Math.max(0, line.offsetTop - 28);
+  }, [finding.id]);
+
   return (
-    <div className="evidence-body">
-      <div className="meta-grid">
-        <div><span>Rule</span>{finding.ruleId}</div>
-        <div><span>Category</span>{finding.category}</div>
-        <div><span>Location</span>{finding.file}:{finding.span.startLine}:{finding.span.startColumn}</div>
-      </div>
-      <p>{finding.message}</p>
-      <p><strong>Exploit.</strong> {finding.exploit}</p>
-      <p><strong>Fix.</strong> {finding.fix}</p>
-      {finding.evidence ? <pre className="decoded">{revealHidden(finding.evidence)}</pre> : null}
-      <pre className="code">
+    <article className="detail-body">
+      <h1 className="detail-title">{finding.title}</h1>
+      <p className="detail-meta">
+        <span>{finding.ruleId}</span>
+        {finding.category !== finding.ruleId ? (
+          <>
+            <span className="dot">·</span>
+            <span>{finding.category}</span>
+          </>
+        ) : null}
+        <span className="dot">·</span>
+        <span className="target" title={`${finding.file}:${finding.span.startLine}:${finding.span.startColumn}`}>
+          {finding.file}:{finding.span.startLine}:{finding.span.startColumn}
+        </span>
+      </p>
+      <section className="prose">
+        <h2>Why it matters</h2>
+        <p>{finding.exploit}</p>
+      </section>
+      <section className="prose">
+        <h2>How to fix</h2>
+        <p>{finding.fix}</p>
+      </section>
+      {finding.evidence ? (
+        <p className="evidence-line">
+          <SourceText text={finding.evidence} />
+        </p>
+      ) : null}
+      <div className="code" role="region" aria-label="Source evidence">
         {lines.map((line, index) => {
           const n = index + 1;
           const hit = n >= finding.span.startLine && n <= finding.span.endLine;
           return (
-            <div key={n} className={hit ? "code-line hit" : "code-line"}>
+            <div key={n} ref={hit && n === finding.span.startLine ? hitRef : undefined} className={hit ? `code-line hit ${finding.severity}` : "code-line"}>
               <span className="ln">{n}</span>
-              <span className="src">{revealHidden(line) || " "}</span>
+              <span className="src">
+                <SourceText text={line} />
+              </span>
             </div>
           );
         })}
-      </pre>
-    </div>
+      </div>
+    </article>
   );
+}
+
+function SourceText({ text }: { text: string }) {
+  const revealed = revealHidden(text) || " ";
+  const nodes: React.ReactNode[] = [];
+  let last = 0;
+  const re = new RegExp(MARKER.source, "g");
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(revealed))) {
+    if (match.index > last) nodes.push(...commentParts(revealed.slice(last, match.index), last));
+    nodes.push(
+      <span key={`m-${match.index}`} className="marker">
+        {match[0]}
+      </span>,
+    );
+    last = match.index + match[0].length;
+  }
+  if (last < revealed.length) nodes.push(...commentParts(revealed.slice(last), last));
+  return <>{nodes}</>;
+}
+
+function commentParts(text: string, keyBase: number): React.ReactNode[] {
+  const nodes: React.ReactNode[] = [];
+  const re = /<!--[\s\S]*?-->/g;
+  let last = 0;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text))) {
+    if (match.index > last) nodes.push(text.slice(last, match.index));
+    nodes.push(
+      <span key={`c-${keyBase}-${match.index}`} className="comment">
+        {match[0]}
+      </span>,
+    );
+    last = match.index + match[0].length;
+  }
+  if (last < text.length) nodes.push(text.slice(last));
+  return nodes;
+}
+
+function cssEscape(value: string): string {
+  if (typeof CSS !== "undefined" && "escape" in CSS) return CSS.escape(value);
+  return value.replace(/"/g, '\\"');
 }

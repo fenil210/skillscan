@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem@2025.1.14", "/home/dev/project"]
+    },
+    "local": {
+      "url": "http://127.0.0.1:3000/sse"
+    }
+  }
+}

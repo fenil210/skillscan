@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INDEX_ENTRIES } from "../src/client/benchmarkData.js";
+import { INDEX_ENTRIES } from "../src/shared/benchmarkData.js";
 import {
   filterEntries,
   findingSummary,

@@ -10,6 +10,12 @@ binding = "ASSETS"
 not_found_handling = "single-page-application"
 run_worker_first = [ "/api/*" ]
 
+[[d1_databases]]
+binding = "DB"
+database_name = "skillscan-public-index"
+database_id = "8c075764-145c-4701-a2c7-8f8da1823290"
+migrations_dir = "migrations"
+
 [observability]
 enabled = true
 

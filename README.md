@@ -97,7 +97,7 @@ Trust score starts at 100. Critical findings also cap the letter grade.
 
 ## Web scanner
 
-The public UI lives in `apps/web` and deploys as one Cloudflare Worker: static assets plus `/api/*`. Below the scanner, `#public-index` lists 100 public Agent Skills and 100 public MCP servers with the scores, grades, and findings from the Dec 28, 2026 scan.
+The public UI lives in `apps/web` and deploys as one Cloudflare Worker: static assets plus `/api/*`. Below the scanner, `#public-index` lists 100 public Agent Skills and 100 public MCP servers with the scores, grades, and findings from the Dec 28, 2026 scan. URL scans can opt in to add a result to that index.
 
 ```bash
 npm run build -w @skillscan/core
@@ -106,7 +106,8 @@ npm run dev -w @skillscan/web
 
 API:
 
-- `POST /api/scan` with `{ mode: "paste", filename, content }`, `{ mode: "github", url }`, `{ mode: "url", url }`, or `{ mode: "sample", id }`
+- `POST /api/scan` with `{ mode: "paste", filename, content }`, `{ mode: "github", url }`, `{ mode: "url", url }`, or `{ mode: "sample", id }`. Optional `saveToPublicIndex: true` stores a successful public URL or GitHub scan in D1.
+- `GET /api/public-index` — curated 200-target index merged with opted-in D1 scans
 - `GET /api/samples` — poisoned MCP server, malicious `SKILL.md`, clean MCP server
 - `GET /api/health`
 
@@ -119,7 +120,7 @@ npm run build -w @skillscan/web
 npx wrangler deploy --config apps/web/wrangler.toml
 ```
 
-`wrangler.toml` serves the Vite build from `apps/web/dist` and runs the Worker first for `/api/*`. No paid Cloudflare add-ons are required.
+`wrangler.toml` serves the Vite build from `apps/web/dist`, binds D1 as `DB`, and runs the Worker first for `/api/*`. Apply `apps/web/migrations` with `npx wrangler d1 migrations apply skillscan-public-index --remote --config apps/web/wrangler.toml`. Without `DB`, `/api/public-index` returns the static 200-entry index.
 
 ## Development
 

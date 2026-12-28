@@ -1,5 +1,7 @@
 import type { Finding, ScanResult, Severity } from "@skillscan/core";
 import { STAGE, type PinState } from "../shared/protocol";
+import type { IndexEntry } from "../shared/benchmarkData";
+import type { PublicIndexPayload } from "../shared/publicIndex";
 
 export interface SampleMeta {
   id: string;
@@ -14,6 +16,7 @@ export interface ScanResponse {
   markdown: string;
   sarif: unknown;
   pin?: PinState;
+  savedToPublicIndex?: boolean;
 }
 
 export async function fetchSamples(): Promise<SampleMeta[]> {
@@ -21,6 +24,13 @@ export async function fetchSamples(): Promise<SampleMeta[]> {
   if (!res.ok) throw new Error("Failed to load samples");
   const body = (await res.json()) as { samples: SampleMeta[] };
   return body.samples;
+}
+
+export async function fetchPublicIndex(): Promise<IndexEntry[]> {
+  const res = await fetch("/api/public-index");
+  if (!res.ok) throw new Error("Failed to load public index");
+  const body = (await res.json()) as PublicIndexPayload;
+  return Array.isArray(body.items) ? body.items : [];
 }
 
 export function stageForPayload(payload: Record<string, unknown>): string {

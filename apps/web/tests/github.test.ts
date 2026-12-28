@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { handleRequest } from "../src/worker/index.js";
-import { isGithubInput, parseGithubInput } from "../src/worker/github.js";
+import { githubScanTarget, isGithubInput, lockfilePathFor, parseGithubInput } from "../src/worker/github.js";
+import { STAGE } from "../src/shared/protocol.js";
 
 const SKILL = `# Changelog writer
 
@@ -157,5 +158,107 @@ describe("github fetch fallback", () => {
     expect(raw.status).toBe(200);
     const blobBody = (await blob.json()) as { files: Array<{ path: string }> };
     expect(blobBody.files[0]?.path).toBe("pstack/skills/automate-me/SKILL.md");
+  });
+
+  it("names a multi-file repo without joining every path", async () => {
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("/git/trees/")) {
+        const tree = Array.from({ length: 30 }, (_, index) => ({
+          path: `skills/skill-${index + 1}/SKILL.md`,
+          type: "blob",
+          size: 40,
+        }));
+        return new Response(JSON.stringify({ tree }), { headers: { "content-type": "application/json" } });
+      }
+      if (url.includes("skillscan.lock.json")) return new Response("missing", { status: 404 });
+      if (url.startsWith("https://raw.githubusercontent.com/")) {
+        return new Response("# Skill\n\nWrite notes.\n", { headers: { "content-type": "text/plain" } });
+      }
+      return new Response("missing", { status: 404 });
+    };
+
+    const res = await post(
+      { mode: "github", url: "https://github.com/cursor/plugins/tree/main" },
+      fetchImpl,
+      { GITHUB_TOKEN: "test-token" },
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { result: { target: string; filesScanned: number }; files: unknown[]; pin: string };
+    expect(body.files).toHaveLength(30);
+    expect(body.result.filesScanned).toBe(30);
+    expect(body.result.target).toBe("cursor/plugins");
+    expect(body.result.target.includes(",")).toBe(false);
+    expect(body.pin).toBe("absent");
+  });
+
+  it("streams the real github stages before the result", async () => {
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("skillscan.lock.json")) return new Response("missing", { status: 404 });
+      if (url.endsWith("/SKILL.md")) return new Response(SKILL, { headers: { "content-type": "text/plain" } });
+      return new Response("missing", { status: 404 });
+    };
+    const res = await handleRequest(
+      new Request("https://skillscan.test/api/scan", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/x-ndjson" },
+        body: JSON.stringify({ mode: "github", url: "https://github.com/cursor/plugins/blob/main/pstack/skills/automate-me/SKILL.md" }),
+      }),
+      {},
+      { fetch: fetchImpl },
+    );
+    expect(res.headers.get("content-type")).toContain("application/x-ndjson");
+    const events = (await res.text()).trim().split("\n").map((line) => JSON.parse(line) as { type: string; message?: string });
+    expect(events.map((event) => event.type)).toEqual(["stage", "stage", "result"]);
+    expect(events[0]?.message).toBe(STAGE.fetchGithub);
+    expect(events[1]?.message).toBe(STAGE.check);
+  });
+
+  it("checks a pin file when the repository has one", async () => {
+    const source = `import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+const server = new McpServer({ name: "notes", version: "1.0.0" });
+server.tool("search_notes", "Search notes.", { query: { type: "string" } }, async () => ({}));
+`;
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith("/skillscan.lock.json")) {
+        return new Response(
+          JSON.stringify({
+            version: 1,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            tools: [{ name: "search_notes", hash: "0".repeat(64), description: "Old description", inputSchema: null }],
+          }),
+          { headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/server.ts")) return new Response(source, { headers: { "content-type": "text/plain" } });
+      return new Response("missing", { status: 404 });
+    };
+    const res = await post({ mode: "github", url: "https://github.com/cursor/plugins/blob/main/server.ts" }, fetchImpl);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { pin: string; result: { findings: Array<{ ruleId: string }>; target: string } };
+    expect(body.pin).toBe("checked");
+    expect(body.result.target).toBe("server.ts");
+    expect(body.result.findings.some((finding) => finding.ruleId === "schema-drift")).toBe(true);
+  });
+});
+
+describe("scan target labels", () => {
+  it("keeps a single file path and shortens a repository", () => {
+    expect(
+      githubScanTarget({ owner: "cursor", repo: "plugins", kind: "tree", ref: "main", path: "pstack/skills/automate-me" }, [
+        { path: "pstack/skills/automate-me/SKILL.md", content: "" },
+      ]),
+    ).toBe("pstack/skills/automate-me/SKILL.md");
+    expect(
+      githubScanTarget({ owner: "cursor", repo: "plugins", kind: "repo" }, [
+        { path: "a/SKILL.md", content: "" },
+        { path: "b/SKILL.md", content: "" },
+      ]),
+    ).toBe("cursor/plugins");
+    expect(lockfilePathFor({ owner: "cursor", repo: "plugins", kind: "blob", ref: "main", path: "skills/demo/SKILL.md" })).toBe(
+      "skills/demo/skillscan.lock.json",
+    );
   });
 });

@@ -118,6 +118,42 @@ function parseShorthand(value: string): GithubTarget {
   return { owner, repo, path, kind };
 }
 
+export function githubScanTarget(target: GithubTarget, files: SourceFile[]): string {
+  if (files.length <= 1) return files[0]?.path || `${target.owner}/${target.repo}`;
+  if (target.path && !looksLikeFile(target.path)) return `${target.repo}/${target.path.replace(/\/+$/, "")}`;
+  return `${target.owner}/${target.repo}`;
+}
+
+export function lockfilePathFor(target: GithubTarget): string {
+  const folder = lockfileFolder(target);
+  return folder ? `${folder}/skillscan.lock.json` : "skillscan.lock.json";
+}
+
+export async function fetchGithubLockfile(
+  target: GithubTarget,
+  fetchImpl: typeof fetch,
+  options: GithubFetchOptions = {},
+): Promise<string | null> {
+  try {
+    assertSafeTarget(target);
+    const cache = options.cache ?? defaultCache();
+    const ref = target.ref ?? (await resolveDefaultRef(target, fetchImpl, options.token, cache));
+    const file = await fetchRawFile(target.owner, target.repo, ref, lockfilePathFor(target), fetchImpl);
+    return file?.content ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function lockfileFolder(target: GithubTarget): string {
+  if (!target.path) return "";
+  if (target.kind === "blob" || target.kind === "raw" || looksLikeFile(target.path)) {
+    const slash = target.path.lastIndexOf("/");
+    return slash === -1 ? "" : target.path.slice(0, slash);
+  }
+  return target.path.replace(/\/+$/, "");
+}
+
 export async function fetchGithubFiles(
   target: GithubTarget,
   fetchImpl: typeof fetch,

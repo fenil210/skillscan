@@ -57,6 +57,8 @@ describe("scan presentation", () => {
 describe("viral frontend helpers", () => {
   it("parses permanent report routes", () => {
     expect(parseAppPath("/")).toEqual({ kind: "home" });
+    expect(parseAppPath("/sponsor")).toEqual({ kind: "sponsor" });
+    expect(parseAppPath("/sponsor/")).toEqual({ kind: "sponsor" });
     expect(parseAppPath("/r/abc123")).toEqual({ kind: "report", id: "abc123" });
     expect(parseAppPath("/r/github/Fenil210/Skillscan")).toEqual({
       kind: "github-report",

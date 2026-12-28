@@ -16,6 +16,15 @@ export function homeOgMeta(origin: string): OgMeta {
   };
 }
 
+export function sponsorOgMeta(origin: string): OgMeta {
+  return {
+    title: "Sponsor SkillScan",
+    description: "Founding sponsorship, SkillScan Pro, and SkillScan Org. Scoring stays independent.",
+    image: `${origin}/og/home.png`,
+    canonical: `${origin}/sponsor`,
+  };
+}
+
 export function reportOgMeta(origin: string, report: ScanReport): OgMeta {
   return {
     title: `${report.target} · Grade ${report.grade} · skillscan`,

@@ -12,6 +12,8 @@ import { ReportView } from "./ReportView";
 import { parseAppPath, type AppRoute } from "./route";
 import { RugPullSimulator } from "./RugPullSimulator";
 import { ScanResults, ScanSkeleton, visibleSeverities } from "./ScanResults";
+import { SponsorPage } from "./SponsorPage";
+import { SupportedBy } from "./SupportedBy";
 import { reportUrlForGithub, reportUrlForId } from "./share";
 import { applyTheme, persistTheme, readStoredTheme, themeToggleLabel, toggleTheme, type Theme } from "./theme";
 
@@ -248,7 +250,9 @@ export function App() {
       </header>
 
       <main className="main">
-        {route.kind !== "home" ? (
+        {route.kind === "sponsor" ? (
+          <SponsorPage />
+        ) : route.kind !== "home" ? (
           <ReportView route={route} copied={copied} copy={copy} />
         ) : (
           <>
@@ -441,6 +445,7 @@ export function App() {
             <WhatWeCheck />
           </>
         )}
+        <SupportedBy />
       </main>
       <Footer />
     </div>

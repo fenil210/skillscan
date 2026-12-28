@@ -16,6 +16,8 @@ export function Footer() {
         <a href="https://unbuilt.knocklane.dev" target="_blank" rel="noreferrer">
           Still Unbuilt
         </a>
+        <span className="dot"> · </span>
+        <a href="/sponsor">Sponsor · Pro</a>
       </p>
     </footer>
   );

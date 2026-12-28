@@ -128,6 +128,8 @@ API:
 - `GET /api/public-index`: curated 200-target index merged with opted-in D1 scans
 - `GET /api/samples`: poisoned MCP server, malicious `SKILL.md`, clean MCP server
 - `GET /api/health`
+- `GET /api/sponsors/active`: active sponsors, or `[]` when none are booked
+- `POST /api/sponsor-inquiries`: founding sponsor, Pro, or Org inquiry. Returns `{ ok: true, id }`
 
 The default web input accepts a GitHub repository, `/tree/` skill folder, `/blob/` file, `owner/repo` shorthand, or a raw file URL. GitHub and `raw.githubusercontent.com` URLs always go through the GitHub resolver. File contents are fetched from `raw.githubusercontent.com`. Folder listing uses `api.github.com` only when `GITHUB_TOKEN` is set, with a 5 minute Cache API TTL; otherwise the Worker probes `SKILL.md` and companion files. URL mode is HTTPS-only, blocks loopback, private, link-local, and metadata addresses, and rejects HTML webpages.
 
@@ -138,7 +140,7 @@ npm run build -w @skillscan/web
 npx wrangler deploy --config apps/web/wrangler.toml
 ```
 
-`wrangler.toml` serves the Vite build from `apps/web/dist`, binds D1 as `DB`, and runs the Worker first for `/api/*`. Apply `apps/web/migrations` with `npx wrangler d1 migrations apply skillscan-public-index --remote --config apps/web/wrangler.toml`. Without `DB`, `/api/public-index` returns the static 200-entry index.
+`wrangler.toml` serves the Vite build from `apps/web/dist`, binds D1 as `DB`, and runs the Worker first for `/api/*`. Apply `apps/web/migrations` with `npx wrangler d1 migrations apply skillscan-public-index --remote --config apps/web/wrangler.toml`. Without `DB`, `/api/public-index` returns the static 200-entry index and `/api/sponsors/active` returns `[]`. The `/sponsor` page covers the Founding Sponsor slot, SkillScan Pro / CI, and SkillScan Org. Sponsorship never changes scores, grades, or benchmark findings.
 
 ## Development
 

@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { INDEX_ENTRIES } from "../src/shared/benchmarkData.js";
 import {
+  DEFAULT_INDEX_FILTERS,
+  facetCounts,
   filterEntries,
+  filtersAreActive,
   findingSummary,
   formatAverage,
   isClean,
+  optionIsDisabled,
   queryIndex,
+  showingLabel,
   sortEntries,
   summarizeEntries,
 } from "../src/client/indexQuery.js";
@@ -62,23 +67,59 @@ describe("public index data", () => {
 
 describe("public index query", () => {
   it("filters by type, status, grade, and search", () => {
-    expect(filterEntries(INDEX_ENTRIES, { kind: "skill", status: "all", search: "" })).toHaveLength(100);
-    expect(filterEntries(INDEX_ENTRIES, { kind: "mcp", status: "all", search: "" })).toHaveLength(100);
-    expect(filterEntries(INDEX_ENTRIES, { kind: "all", status: "clean", search: "" })).toHaveLength(108);
-    expect(filterEntries(INDEX_ENTRIES, { kind: "all", status: "flagged", search: "" })).toHaveLength(92);
-    expect(filterEntries(INDEX_ENTRIES, { kind: "skill", status: "flagged", search: "" })).toHaveLength(15);
-    expect(filterEntries(INDEX_ENTRIES, { kind: "all", status: "A", search: "" }).every((entry) => entry.grade === "A")).toBe(true);
+    expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, kind: "skill" })).toHaveLength(100);
+    expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, kind: "mcp" })).toHaveLength(100);
+    expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, status: "clean" })).toHaveLength(108);
+    expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, status: "flagged" })).toHaveLength(92);
+    expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, kind: "skill", status: "flagged" })).toHaveLength(15);
+    expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, grade: "A" }).every((entry) => entry.grade === "A")).toBe(true);
     expect(
-      filterEntries(INDEX_ENTRIES, { kind: "all", status: "BC", search: "" }).every((entry) => entry.grade === "B" || entry.grade === "C"),
+      filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, grade: "BC" }).every((entry) => entry.grade === "B" || entry.grade === "C"),
     ).toBe(true);
     expect(
-      filterEntries(INDEX_ENTRIES, { kind: "all", status: "DF", search: "" }).every((entry) => entry.grade === "D" || entry.grade === "F"),
+      filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, grade: "DF" }).every((entry) => entry.grade === "D" || entry.grade === "F"),
     ).toBe(true);
-    expect(filterEntries(INDEX_ENTRIES, { kind: "all", status: "all", search: "hf-cli" }).map((entry) => entry.id)).toEqual([
+    expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, search: "hf-cli" }).map((entry) => entry.id)).toEqual([
       "huggingface-skills-hf-cli",
     ]);
-    expect(filterEntries(INDEX_ENTRIES, { kind: "all", status: "all", search: "huggingface/skills" }).length).toBeGreaterThan(0);
-    expect(filterEntries(INDEX_ENTRIES, { kind: "all", status: "all", search: "curl-pipe-shell" }).length).toBeGreaterThan(0);
+    expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, search: "huggingface/skills" }).length).toBeGreaterThan(0);
+    expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, search: "curl-pipe-shell" }).length).toBeGreaterThan(0);
+  });
+
+  it("applies status and grade together and keeps contradictory pairs empty", () => {
+    const cleanA = filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, status: "clean", grade: "A" });
+    expect(cleanA).toHaveLength(108);
+    expect(cleanA.every((entry) => isClean(entry) && entry.grade === "A")).toBe(true);
+    expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, status: "clean", grade: "BC" })).toHaveLength(0);
+    expect(filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, status: "clean", grade: "DF" })).toHaveLength(0);
+    const flaggedA = filterEntries(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, status: "flagged", grade: "A" });
+    expect(flaggedA.every((entry) => !isClean(entry) && entry.grade === "A")).toBe(true);
+  });
+
+  it("reports live facet counts and disables zero-count options that are not selected", () => {
+    const open = facetCounts(INDEX_ENTRIES, DEFAULT_INDEX_FILTERS);
+    expect(open.status.clean).toBe(108);
+    expect(open.grade.A).toBeGreaterThan(0);
+    const clean = facetCounts(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, status: "clean" });
+    expect(clean.grade.BC).toBe(0);
+    expect(clean.grade.DF).toBe(0);
+    expect(clean.grade.A).toBe(108);
+    expect(optionIsDisabled(clean.grade.BC, false)).toBe(true);
+    expect(optionIsDisabled(clean.grade.A, false)).toBe(false);
+    const mid = facetCounts(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, grade: "BC" });
+    expect(mid.status.clean).toBe(0);
+    expect(mid.status.flagged).toBe(mid.status.all);
+    expect(optionIsDisabled(mid.status.clean, false)).toBe(true);
+    expect(optionIsDisabled(0, true)).toBe(false);
+  });
+
+  it("treats any non-default filter or search as active and labels the live count", () => {
+    expect(filtersAreActive(DEFAULT_INDEX_FILTERS)).toBe(false);
+    expect(filtersAreActive({ ...DEFAULT_INDEX_FILTERS, kind: "mcp" })).toBe(true);
+    expect(filtersAreActive({ ...DEFAULT_INDEX_FILTERS, status: "flagged" })).toBe(true);
+    expect(filtersAreActive({ ...DEFAULT_INDEX_FILTERS, grade: "DF" })).toBe(true);
+    expect(filtersAreActive({ ...DEFAULT_INDEX_FILTERS, search: "  pdf  " })).toBe(true);
+    expect(showingLabel(25, 200)).toBe("Showing 25 of 200");
   });
 
   it("sorts lowest score first by default intent, then highest, then name", () => {
@@ -94,7 +135,7 @@ describe("public index query", () => {
   });
 
   it("applies filter and sort together and summarizes findings", () => {
-    const rows = queryIndex(INDEX_ENTRIES, { kind: "mcp", status: "DF", search: "", sort: "score-asc" });
+    const rows = queryIndex(INDEX_ENTRIES, { ...DEFAULT_INDEX_FILTERS, kind: "mcp", grade: "DF", sort: "score-asc" });
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.every((entry) => entry.kind === "mcp" && (entry.grade === "D" || entry.grade === "F"))).toBe(true);
     expect(rows[0]?.score).toBeLessThanOrEqual(rows[rows.length - 1]?.score ?? 0);

@@ -6,6 +6,22 @@
     <title>skillscan</title>
     <meta name="description" content="Scan MCP servers and agent skills for prompt injection, tool poisoning, and secret exfiltration." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <script>
+      (function () {
+        var theme = "light";
+        try {
+          if (localStorage.getItem("skillscan-theme") === "dark") theme = "dark";
+        } catch (e) {}
+        var root = document.documentElement;
+        root.setAttribute("data-theme", theme);
+        root.style.colorScheme = theme;
+        root.style.background = theme === "dark" ? "#111111" : "#ffffff";
+      })();
+    </script>
+    <style>
+      html, body { background: #ffffff; }
+      html[data-theme="dark"], html[data-theme="dark"] body { background: #111111; color: #ededed; }
+    </style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=optional" rel="stylesheet" />

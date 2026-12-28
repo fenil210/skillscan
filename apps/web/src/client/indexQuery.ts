@@ -1,15 +1,33 @@
 import type { IndexEntry, IndexGrade, IndexKind, IndexSeverity } from "../shared/benchmarkData";
 
 export type KindFilter = "all" | IndexKind;
-export type StatusFilter = "all" | "flagged" | "clean" | "A" | "BC" | "DF";
+export type StatusFilter = "all" | "flagged" | "clean";
+export type GradeFilter = "any" | "A" | "BC" | "DF";
 export type SortKey = "score-asc" | "score-desc" | "name";
 
-export interface IndexQuery {
+export interface IndexFilters {
   kind: KindFilter;
   status: StatusFilter;
+  grade: GradeFilter;
   search: string;
+}
+
+export interface IndexQuery extends IndexFilters {
   sort: SortKey;
 }
+
+export interface IndexFacetCounts {
+  kind: Record<KindFilter, number>;
+  status: Record<StatusFilter, number>;
+  grade: Record<GradeFilter, number>;
+}
+
+export const DEFAULT_INDEX_FILTERS: IndexFilters = {
+  kind: "all",
+  status: "all",
+  grade: "any",
+  search: "",
+};
 
 export interface IndexSummary {
   total: number;
@@ -62,18 +80,59 @@ export function matchesSearch(entry: IndexEntry, search: string): boolean {
 export function matchesStatus(entry: IndexEntry, status: StatusFilter): boolean {
   if (status === "all") return true;
   if (status === "flagged") return !isClean(entry);
-  if (status === "clean") return isClean(entry);
-  if (status === "A") return entry.grade === "A";
-  if (status === "BC") return entry.grade === "B" || entry.grade === "C";
+  return isClean(entry);
+}
+
+export function matchesGrade(entry: IndexEntry, grade: GradeFilter): boolean {
+  if (grade === "any") return true;
+  if (grade === "A") return entry.grade === "A";
+  if (grade === "BC") return entry.grade === "B" || entry.grade === "C";
   return entry.grade === "D" || entry.grade === "F";
 }
 
-export function filterEntries(entries: IndexEntry[], query: Pick<IndexQuery, "kind" | "status" | "search">): IndexEntry[] {
+export function filterEntries(entries: IndexEntry[], query: IndexFilters): IndexEntry[] {
   return entries.filter((entry) => {
     if (query.kind !== "all" && entry.kind !== query.kind) return false;
     if (!matchesStatus(entry, query.status)) return false;
+    if (!matchesGrade(entry, query.grade)) return false;
     return matchesSearch(entry, query.search);
   });
+}
+
+export function facetCounts(entries: IndexEntry[], query: IndexFilters): IndexFacetCounts {
+  const withoutKind = filterEntries(entries, { ...query, kind: "all" });
+  const withoutStatus = filterEntries(entries, { ...query, status: "all" });
+  const withoutGrade = filterEntries(entries, { ...query, grade: "any" });
+  return {
+    kind: {
+      all: withoutKind.length,
+      skill: withoutKind.filter((entry) => entry.kind === "skill").length,
+      mcp: withoutKind.filter((entry) => entry.kind === "mcp").length,
+    },
+    status: {
+      all: withoutStatus.length,
+      flagged: withoutStatus.filter((entry) => !isClean(entry)).length,
+      clean: withoutStatus.filter(isClean).length,
+    },
+    grade: {
+      any: withoutGrade.length,
+      A: withoutGrade.filter((entry) => entry.grade === "A").length,
+      BC: withoutGrade.filter((entry) => entry.grade === "B" || entry.grade === "C").length,
+      DF: withoutGrade.filter((entry) => entry.grade === "D" || entry.grade === "F").length,
+    },
+  };
+}
+
+export function filtersAreActive(query: IndexFilters): boolean {
+  return query.kind !== "all" || query.status !== "all" || query.grade !== "any" || query.search.trim() !== "";
+}
+
+export function showingLabel(shown: number, total: number): string {
+  return `Showing ${shown} of ${total}`;
+}
+
+export function optionIsDisabled(count: number, selected: boolean): boolean {
+  return count === 0 && !selected;
 }
 
 export function sortEntries(entries: IndexEntry[], sort: SortKey): IndexEntry[] {

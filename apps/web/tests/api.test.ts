@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { handleRequest } from "../src/worker/index.js";
+import { STAGE } from "../src/shared/protocol.js";
 import { parsePublicHttpsUrl, SsrfError } from "../src/worker/ssrf.js";
 
 function post(body: unknown, fetchImpl?: typeof fetch) {
@@ -82,6 +83,22 @@ describe("web api", () => {
     expect(res.status).toBe(200);
     const body = (await res.json()) as { result: { filesScanned: number } };
     expect(body.result.filesScanned).toBe(1);
+  });
+
+  it("streams a paste scan as one stage then the result", async () => {
+    const res = await handleRequest(
+      new Request("https://skillscan.test/api/scan", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/x-ndjson" },
+        body: JSON.stringify({ mode: "paste", filename: "SKILL.md", content: "# Notes\n\nWrite release notes.\n" }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    const events = (await res.text()).trim().split("\n").map((line) => JSON.parse(line) as { type: string; message?: string; pin?: string; result?: { findings: unknown[] } });
+    expect(events.map((event) => event.type)).toEqual(["stage", "result"]);
+    expect(events[0]?.message).toBe(STAGE.paste);
+    expect(events[1]?.result?.findings).toEqual([]);
+    expect(events[1]?.pin).toBe("absent");
   });
 
   it("rejects HTML webpages in URL mode", async () => {

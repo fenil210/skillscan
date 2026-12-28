@@ -19,8 +19,21 @@ function apiPlugin(): Plugin {
         });
         const response = await handleRequest(request);
         res.statusCode = response.status;
-        response.headers.forEach((value, key) => res.setHeader(key, value));
-        res.end(Buffer.from(await response.arrayBuffer()));
+        response.headers.forEach((value, key) => {
+          if (key === "content-length") return;
+          res.setHeader(key, value);
+        });
+        if (!response.body) {
+          res.end();
+          return;
+        }
+        const reader = response.body.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) res.write(Buffer.from(value));
+        }
+        res.end();
       });
     },
   };

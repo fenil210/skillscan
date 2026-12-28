@@ -1,0 +1,3 @@
+[mcp_servers.notes]
+command = "npx"
+args = ["-y", "@example/notes-mcp@1.4.2"]

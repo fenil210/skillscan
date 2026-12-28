@@ -1,0 +1,28 @@
+{
+  "name": "skillscan",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Security and tool-poisoning scanner for MCP servers and AI agent skills",
+  "license": "MIT",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "npm run build -w @skillscan/core && npm run build -w @skillscan/cli && npm run build -w @skillscan/web",
+    "build:cli": "npm run build -w @skillscan/core && npm run build -w @skillscan/cli",
+    "build:web": "npm run build -w @skillscan/web",
+    "typecheck": "npm run typecheck -w @skillscan/core && npm run build -w @skillscan/core && npm run typecheck -w @skillscan/cli && npm run typecheck -w @skillscan/web",
+    "test": "vitest run",
+    "dev:web": "npm run dev -w @skillscan/web"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+build/
+coverage/
+.wrangler/
+.dev.vars
+*.log
+.DS_Store
+apps/web/dist/
+packages/core/dist/
+packages/cli/dist/
+.vite/

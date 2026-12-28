@@ -2,6 +2,7 @@ export type {
   Category,
   FileKind,
   Finding,
+  FindingClass,
   Grade,
   Lockfile,
   ScanOptions,
@@ -17,8 +18,9 @@ export { scanFiles } from "./scan.js";
 export { classifyFile, shouldScanFile } from "./classify.js";
 export { extractTools } from "./extract-tools.js";
 export { createLockfile, parseLockfile, verifyLockfile } from "./lockfile.js";
-export { trustScore, gradeForScore, countSeverities } from "./score.js";
-export { findHiddenChars, revealHidden, stripHidden } from "./unicode.js";
+export { trustScore, gradeForScore, countSeverities, countFindingClasses } from "./score.js";
+export { findingClassFor, isInstallDocPath, remediationFor } from "./finding-class.js";
+export { findHiddenChars, revealHidden, stripHidden, findTagRuns, decodeTagText } from "./unicode.js";
 export { sha256Hex, hashTool, canonicalJson } from "./hash.js";
 export { toJson } from "./serialize/json.js";
 export { toMarkdown } from "./serialize/markdown.js";

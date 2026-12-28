@@ -1,9 +1,10 @@
 import { classifyFile } from "./classify.js";
 import { extractTools } from "./extract-tools.js";
+import { isInstallDocPath, withFindingMeta } from "./finding-class.js";
 import { verifyLockfile } from "./lockfile.js";
 import { contextFor } from "./rules/helpers.js";
 import { runRules } from "./rules/index.js";
-import { countSeverities, gradeForScore, scoringKey, trustScore } from "./score.js";
+import { countFindingClasses, countSeverities, gradeForScore, scoringKey, trustScore } from "./score.js";
 import type { Finding, ScanOptions, ScanResult, SourceFile } from "./types.js";
 
 export async function scanFiles(files: SourceFile[], options: ScanOptions = {}): Promise<ScanResult> {
@@ -19,8 +20,9 @@ export async function scanFiles(files: SourceFile[], options: ScanOptions = {}):
     findings.push(...verifyLockfile(tools, options.lockfile));
   }
 
-  const collapsed = collapseRepeatedFindings(dedupe(findings)).sort(compareFindings);
+  const collapsed = collapseRepeatedFindings(dedupe(findings)).map(withFindingMeta).sort(compareFindings);
   const score = trustScore(collapsed);
+  const classes = countFindingClasses(collapsed);
   return {
     target: options.target ?? files[0]?.path ?? ".",
     scannedAt: new Date().toISOString(),
@@ -29,6 +31,8 @@ export async function scanFiles(files: SourceFile[], options: ScanOptions = {}):
     score,
     grade: gradeForScore(score, collapsed),
     counts: countSeverities(collapsed),
+    threatCount: classes.threatCount,
+    hygieneCount: classes.hygieneCount,
     tools,
   };
 }
@@ -49,7 +53,7 @@ function collapseRepeatedFindings(findings: Finding[]): Finding[] {
   const groups = new Map<string, Finding[]>();
   const passthrough: Finding[] = [];
   for (const finding of findings) {
-    if (finding.ruleId !== "unpinned-remote-package") {
+    if (!shouldCollapse(finding)) {
       passthrough.push(finding);
       continue;
     }
@@ -72,6 +76,11 @@ function collapseRepeatedFindings(findings: Finding[]): Finding[] {
     });
   }
   return collapsed;
+}
+
+function shouldCollapse(finding: Finding): boolean {
+  if (finding.ruleId === "unpinned-remote-package") return true;
+  return finding.ruleId === "curl-pipe-shell" && isInstallDocPath(finding.file);
 }
 
 function pickPrimary(findings: Finding[]): Finding {

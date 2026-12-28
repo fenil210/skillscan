@@ -1,4 +1,5 @@
-import type { Finding, Grade, Severity, SeverityCounts } from "./types.js";
+import { findingClassFor, installerUrlFromText, isInstallDocPath } from "./finding-class.js";
+import type { Finding, FindingClass, Grade, Severity, SeverityCounts } from "./types.js";
 
 const DEDUCTIONS: Record<Severity, number> = {
   critical: 25,
@@ -12,6 +13,17 @@ export function countSeverities(findings: Finding[]): SeverityCounts {
   const counts: SeverityCounts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
   for (const finding of findings) counts[finding.severity] += 1;
   return counts;
+}
+
+export function countFindingClasses(findings: Finding[]): { threatCount: number; hygieneCount: number } {
+  let threatCount = 0;
+  let hygieneCount = 0;
+  for (const finding of findings) {
+    const klass: FindingClass = finding.findingClass ?? findingClassFor(finding.ruleId, finding.file);
+    if (klass === "hygiene") hygieneCount += 1;
+    else threatCount += 1;
+  }
+  return { threatCount, hygieneCount };
 }
 
 export function trustScore(findings: Finding[]): number {
@@ -35,6 +47,9 @@ export function gradeForScore(score: number, findings: Finding[]): Grade {
 export function scoringKey(finding: Finding): string {
   if (finding.ruleId === "unpinned-remote-package") {
     return `${finding.ruleId}|${normalizePackage(finding.evidence ?? finding.title)}`;
+  }
+  if (finding.ruleId === "curl-pipe-shell" && isInstallDocPath(finding.file)) {
+    return `${finding.ruleId}|${finding.file}|${installerUrlFromText(finding.evidence ?? finding.snippet ?? finding.message)}`;
   }
   return `${finding.ruleId}|${finding.file}|${finding.span.startLine}|${finding.span.startColumn}|${finding.title}`;
 }

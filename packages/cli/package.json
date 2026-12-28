@@ -1,7 +1,13 @@
 {
   "name": "@skillscan/cli",
   "version": "0.1.0",
-  "description": "Local CLI for skillscan",
+  "description": "Local CLI for skillscan. Install from GitHub with npx github:fenil210/skillscan. The unscoped npm name skillscan belongs to a different author.",
+  "homepage": "https://github.com/fenil210/skillscan",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fenil210/skillscan.git",
+    "directory": "packages/cli"
+  },
   "license": "MIT",
   "type": "module",
   "bin": {

@@ -1,5 +1,7 @@
 export type Severity = "critical" | "high" | "medium" | "low" | "info";
 
+export type FindingClass = "threat" | "hygiene";
+
 export type Category =
   | "prompt-injection"
   | "tool-poisoning"
@@ -40,6 +42,8 @@ export interface Finding {
   span: Span;
   snippet: string;
   evidence?: string;
+  findingClass?: FindingClass;
+  remediation?: string;
 }
 
 export interface SourceFile {
@@ -87,6 +91,8 @@ export interface ScanResult {
   score: number;
   grade: Grade;
   counts: SeverityCounts;
+  threatCount: number;
+  hygieneCount: number;
   tools: ToolFingerprint[];
 }
 

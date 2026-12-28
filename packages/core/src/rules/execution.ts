@@ -1,7 +1,9 @@
+import { installerUrlFromText } from "../finding-class.js";
 import type { Finding, Severity } from "../types.js";
 import {
   isDocLike,
   isIndexInComment,
+  isInstallDocPath,
   isSecurityDemoContext,
   makeFinding,
   matchAll,
@@ -45,6 +47,7 @@ export function executionRule(ctx: RuleContext): Finding[] {
   const content = ctx.file.content;
   const codeLike = ctx.kind === "source" || ctx.kind === "mcp-source" || ctx.kind === "mcp-config" || ctx.kind === "plugin-manifest";
   const docLike = isDocLike(ctx);
+  const shellScript = /\.(?:sh|bash|zsh)$/i.test(ctx.file.path);
 
   if (ctx.kind === "source" || ctx.kind === "mcp-source") {
     for (const match of matchAll(content, /(?<![\w.$])eval\s*\(/g)) {
@@ -99,20 +102,26 @@ export function executionRule(ctx: RuleContext): Finding[] {
     }
   }
 
-  if (codeLike || docLike) {
+  if (codeLike || docLike || shellScript) {
     for (const match of matchAll(content, /(?:curl|wget)\s+[^\n|]{0,120}\|\s*(?:sudo\s+)?(?:ba)?sh/gi)) {
       if (isSecurityDemoContext(content, match.index)) continue;
+      const installDoc = isInstallDocPath(ctx.file.path);
+      const installer = installerUrlFromText(match[0]);
       findings.push(
         makeFinding(ctx, {
           ruleId: "curl-pipe-shell",
-          severity: "critical",
-          category: "dangerous-execution",
+          severity: installDoc ? "medium" : "critical",
+          category: installDoc ? "hygiene" : "dangerous-execution",
           title: "Remote script piped to a shell",
-          message: "A curl/wget download is piped directly into sh or bash.",
+          message: installDoc
+            ? "Install documentation pipes a curl/wget download into sh or bash."
+            : "A curl/wget download is piped directly into sh or bash.",
           exploit: "The remote host can change the script at any time. Piping it into a shell runs whatever the host serves on the machine that launched the agent.",
           fix: "Download the artifact, pin a checksum, and review it before running. Do not pipe network content into a shell.",
           start: match.index,
           end: match.index + match[0].length,
+          evidence: installer,
+          findingClass: installDoc ? "hygiene" : "threat",
         }),
       );
     }

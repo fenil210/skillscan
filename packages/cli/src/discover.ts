@@ -27,6 +27,8 @@ export function discoverLocalTargets(options: DiscoverOptions = {}): string[] {
     join(cwd, "CLAUDE.md"),
     join(cwd, "AGENTS.md"),
     join(cwd, ".cursorrules"),
+    join(cwd, ".windsurfrules"),
+    join(cwd, ".github", "copilot-instructions.md"),
   ];
 
   if (platform === "darwin") {

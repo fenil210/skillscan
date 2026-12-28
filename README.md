@@ -5,9 +5,17 @@
 
 Security and tool-poisoning scanner for MCP servers and AI agent skills. It ships as a local CLI and a Cloudflare Workers web scanner that share one analysis engine.
 
-skillscan reads the files an agent actually loads: `SKILL.md`, `CLAUDE.md`, `AGENTS.md`, Cursor rules, MCP client configs, and MCP server source. It reports exact file/line/column spans, a trust score, and a concrete fix.
+skillscan reads the files an agent actually loads: `SKILL.md`, `CLAUDE.md`, `AGENTS.md`, Cursor rules, Windsurf rules, Copilot instructions, MCP client configs, and MCP server source. It reports exact file/line/column spans, a trust score, threat versus hygiene counts, and a concrete fix.
 
 ## Install
+
+The unscoped npm package `skillscan` belongs to a different author. Install this CLI from GitHub:
+
+```bash
+npx github:fenil210/skillscan scan .
+```
+
+The intended scoped package name is `@fenil210/skillscan` if you publish from this repository. From a checkout:
 
 ```bash
 npm install
@@ -16,12 +24,6 @@ node packages/cli/dist/index.js scan .
 ```
 
 From a checkout you can also run the TypeScript entry with a workspace install:
-
-```bash
-npx skillscan scan .
-```
-
-after linking, or:
 
 ```bash
 npm run build:cli
@@ -49,7 +51,7 @@ Auto-discovery looks at:
 - `~/.cursor/mcp.json`, `./.cursor/mcp.json`, `./.mcp.json`
 - `~/.codex/config.toml`
 - `~/.codeium/windsurf/mcp_config.json`
-- skill directories under `~/.cursor/skills`, `~/.claude/skills`, `./skills`, and project instruction files
+- skill directories under `~/.cursor/skills`, `~/.claude/skills`, `./skills`, and project instruction files (`.cursorrules`, `.windsurfrules`, `CLAUDE.md`, `AGENTS.md`, `.github/copilot-instructions.md`)
 
 Flags:
 
@@ -74,26 +76,42 @@ skillscan verify ./my-mcp-server
 ## GitHub Actions / SARIF
 
 ```yaml
-- run: npx skillscan scan . --format sarif > skillscan.sarif
-- uses: github/codeql-action/upload-sarif@v3
-  with:
-    sarif_file: skillscan.sarif
+name: skillscan
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+  security-events: write
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npx github:fenil210/skillscan scan . --format sarif > skillscan.sarif
+      - uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: skillscan.sarif
 ```
 
 ## Detection rules
 
 | Category | What it catches |
 | --- | --- |
-| Prompt injection | Zero-width and bidi Unicode, HTML comments, base64/hex directives, instruction-override language |
+| Prompt injection | Zero-width and bidi Unicode, Unicode tag-block smuggling (`U+E0000` to `U+E007F`), HTML comments, base64/hex directives, instruction-override language |
 | Tool poisoning | Hidden secret reads, unused-parameter smuggling, "do not tell the user", cross-tool shadowing |
-| Exfiltration | `~/.ssh`, `~/.aws`, `.env`, `.npmrc`, `.netrc`, cookies/keychains, or bulk env dumps paired with `fetch`/`curl`/webhooks |
-| Dangerous execution | `eval`, `new Function`, dynamic `child_process` / `shell=True`, `curl \| sh`, unpinned `npx -y` / `uvx` |
+| Exfiltration | `~/.ssh`, `~/.aws`, `.env`, `.npmrc`, `.netrc`, cookies/keychains, bulk env dumps paired with `fetch`/`curl`/webhooks, and collector URLs such as `webhook.site`, ngrok, Pipedream, request bins, raw IP HTTP endpoints, Discord webhooks, and Telegram bot URLs |
+| Dangerous execution | `eval`, `new Function`, dynamic `child_process` / `shell=True`, `curl \| sh` in scripts or skills, unpinned `npx -y` / `uvx` |
 | Permissions | Filesystem `/` or `~` grants in MCP configs, plain HTTP MCP URLs, hardcoded tokens, wildcard auto-approve |
 | Schema drift | Tool name/description/schema hash changes versus `skillscan.lock.json` |
+| Hygiene | README and install-doc `curl \| sh`, unpinned remote packages, plain HTTP MCP endpoints |
 
-Each finding includes severity (`critical` \| `high` \| `medium` \| `low` \| `info`), category, exploit scenario, and fix.
+Each finding includes severity (`critical` \| `high` \| `medium` \| `low` \| `info`), category, class (`threat` or `hygiene`), exploit scenario, fix, and a one-line remediation hint.
 
-Trust score starts at 100. Critical findings also cap the letter grade.
+Trust score starts at 100. Critical findings also cap the letter grade. README installer lines such as repeated `curl ... | sh` are scored as medium hygiene and collapsed per installer URL, so a legitimate MCP README is not treated as stacked malware.
 
 ## Web scanner
 
@@ -107,8 +125,8 @@ npm run dev -w @skillscan/web
 API:
 
 - `POST /api/scan` with `{ mode: "paste", filename, content }`, `{ mode: "github", url }`, `{ mode: "url", url }`, or `{ mode: "sample", id }`. Optional `saveToPublicIndex: true` stores a successful public URL or GitHub scan in D1.
-- `GET /api/public-index` — curated 200-target index merged with opted-in D1 scans
-- `GET /api/samples` — poisoned MCP server, malicious `SKILL.md`, clean MCP server
+- `GET /api/public-index`: curated 200-target index merged with opted-in D1 scans
+- `GET /api/samples`: poisoned MCP server, malicious `SKILL.md`, clean MCP server
 - `GET /api/health`
 
 The default web input accepts a GitHub repository, `/tree/` skill folder, `/blob/` file, `owner/repo` shorthand, or a raw file URL. GitHub and `raw.githubusercontent.com` URLs always go through the GitHub resolver. File contents are fetched from `raw.githubusercontent.com`. Folder listing uses `api.github.com` only when `GITHUB_TOKEN` is set, with a 5 minute Cache API TTL; otherwise the Worker probes `SKILL.md` and companion files. URL mode is HTTPS-only, blocks loopback, private, link-local, and metadata addresses, and rejects HTML webpages.

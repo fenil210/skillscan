@@ -24,6 +24,7 @@ export function formatTerminal(result: ScanResult, options: { color?: boolean; q
     lines.push(
       `findings ${result.findings.length}  critical ${result.counts.critical}  high ${result.counts.high}  medium ${result.counts.medium}  low ${result.counts.low}  info ${result.counts.info}`,
     );
+    lines.push(`threat   ${result.threatCount}  hygiene ${result.hygieneCount}`);
     lines.push("");
   }
 
@@ -49,6 +50,8 @@ function formatFinding(finding: Finding, paint: (code: string | undefined, text:
     `  exploit  ${finding.exploit}`,
     `  fix      ${finding.fix}`,
   ];
+  if (finding.findingClass) body.push(`  class    ${finding.findingClass}`);
+  if (finding.remediation) body.push(`  remedy   ${finding.remediation}`);
   const snippet = revealHidden(finding.snippet);
   for (const line of snippet.split("\n")) {
     body.push(`  ${paint(COLOR.dim, "│")} ${line}`);

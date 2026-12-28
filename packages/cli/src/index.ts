@@ -81,7 +81,8 @@ async function cmdVerify(args: ParsedArgs, io: CliIo): Promise<number> {
   const lockfile = parseLockfile(readFileSync(lockPath, "utf8"));
   const result = await scanFiles(files, { target: args.target ?? ".", lockfile });
   const drift = result.findings.filter((f) => f.ruleId === "schema-drift");
-  writeResult({ ...result, findings: drift, counts: recount(drift) }, args, io);
+  const classes = recountClasses(drift);
+  writeResult({ ...result, findings: drift, counts: recount(drift), threatCount: classes.threatCount, hygieneCount: classes.hygieneCount }, args, io);
   return drift.length > 0 ? 1 : 0;
 }
 
@@ -146,7 +147,7 @@ function parseSeverity(value: string | undefined): Severity {
 }
 
 function helpText(): string {
-  return `skillscan — security scanner for MCP servers and agent skills
+  return `skillscan: security scanner for MCP servers and agent skills
 
 Usage:
   skillscan scan [target] [--local] [--format terminal|json|sarif|markdown] [--fail-on critical|high|medium] [--quiet]
@@ -161,6 +162,16 @@ function recount(findings: ScanResult["findings"]): ScanResult["counts"] {
   const counts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
   for (const finding of findings) counts[finding.severity] += 1;
   return counts;
+}
+
+function recountClasses(findings: ScanResult["findings"]): { threatCount: number; hygieneCount: number } {
+  let threatCount = 0;
+  let hygieneCount = 0;
+  for (const finding of findings) {
+    if (finding.findingClass === "hygiene") hygieneCount += 1;
+    else threatCount += 1;
+  }
+  return { threatCount, hygieneCount };
 }
 
 function defaultIo(): CliIo {

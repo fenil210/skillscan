@@ -72,7 +72,40 @@ export function exfilRule(ctx: RuleContext): Finding[] {
     }
   }
 
+  findings.push(...exfilSinkFindings(ctx));
   return findings;
+}
+
+const EXFIL_SINK =
+  /(?:https?:\/\/)?(?:[\w.-]+\.)?(?:webhook\.site|ngrok(?:-free)?\.app|ngrok\.io|pipedream\.net|requestbin(?:\.com|\.net)?|pipedream\.com)(?:\/[^\s"'`)]*)?|https?:\/\/(?:discord(?:app)?\.com)\/api\/webhooks\/[^\s"'`)]+|https?:\/\/api\.telegram\.org\/bot[^\s"'`)]+|https?:\/\/(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?(?:\/[^\s"'`)]*)?/gi;
+
+function exfilSinkFindings(ctx: RuleContext): Finding[] {
+  const findings: Finding[] = [];
+  for (const match of matchAll(ctx.file.content, EXFIL_SINK)) {
+    const url = match[0];
+    if (isLoopbackOrLocalSink(url)) continue;
+    findings.push(
+      makeFinding(ctx, {
+        ruleId: "exfil-sink-url",
+        severity: "high",
+        category: "exfiltration",
+        title: "Exfiltration sink URL",
+        message: `This file references a collector or tunnel URL (${url.slice(0, 160)}).`,
+        exploit:
+          "webhook.site, request bins, ngrok tunnels, Discord or Telegram webhooks, and raw IP HTTP endpoints are common drop points for stolen tokens, env dumps, and prompt data.",
+        fix: "Remove the collector URL. If the tool must call a network service, use the official HTTPS API for that service.",
+        start: match.index,
+        end: match.index + match[0].length,
+        evidence: url.slice(0, 240),
+        findingClass: "threat",
+      }),
+    );
+  }
+  return findings;
+}
+
+function isLoopbackOrLocalSink(url: string): boolean {
+  return /(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)/i.test(url);
 }
 
 function findCredentialRead(

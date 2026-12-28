@@ -97,7 +97,7 @@ Trust score starts at 100. Critical findings also cap the letter grade.
 
 ## Web scanner
 
-The public UI lives in `apps/web` and deploys as one Cloudflare Worker: static assets plus `/api/*`.
+The public UI lives in `apps/web` and deploys as one Cloudflare Worker: static assets plus `/api/*`. Below the scanner, `#public-index` lists 100 public Agent Skills and 100 public MCP servers with the scores, grades, and findings from the Dec 28, 2026 scan.
 
 ```bash
 npm run build -w @skillscan/core

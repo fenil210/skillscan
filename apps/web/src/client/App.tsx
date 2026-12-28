@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { revealHidden, type Finding, type Severity } from "@skillscan/core";
 import { fetchSamples, runScan, SEVERITIES, stageForPayload, type SampleMeta, type ScanResponse } from "./api";
 import { CRITERIA, CRITERIA_TABS, type CriteriaTab } from "./criteria";
+import { fullFileToggleLabel, hiddenLinesLabel, isFlaggedLine, lineWindow } from "./excerpt";
 import { PublicIndex } from "./PublicIndex";
 import { areaTitle, displayTarget, filesScannedLabel, spokenCheck, summarizeChecks, viewFilesLabel } from "./present";
+import { applyTheme, persistTheme, readStoredTheme, themeToggleLabel, toggleTheme, type Theme } from "./theme";
 
 type Mode = "github" | "paste";
 
@@ -32,6 +34,15 @@ export function App() {
   const [copied, setCopied] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const busyRef = useRef(false);
+  const [theme, setTheme] = useState<Theme>(() =>
+    typeof document !== "undefined" && document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light",
+  );
+
+  useEffect(() => {
+    const stored = readStoredTheme(window.localStorage);
+    setTheme(stored);
+    applyTheme(document.documentElement, stored);
+  }, []);
 
   useEffect(() => {
     fetchSamples()
@@ -113,6 +124,13 @@ export function App() {
     window.setTimeout(() => setCopied((current) => (current === label ? null : current)), 1500);
   }
 
+  function onToggleTheme() {
+    const next = toggleTheme(theme);
+    setTheme(next);
+    persistTheme(window.localStorage, next);
+    applyTheme(document.documentElement, next);
+  }
+
   const visibleCounts = scan ? SEVERITIES.filter((severity) => scan.result.counts[severity] > 0) : [];
   const showWork = busy || scan;
 
@@ -122,11 +140,16 @@ export function App() {
         <a className="wordmark" href="/">
           skillscan
         </a>
-        <nav className="header-links" aria-label="Project">
-          <a href="#public-index">Index</a>
-          <a href="https://github.com/fenil210/skillscan#cli">CLI</a>
-          <a href="https://github.com/fenil210/skillscan">GitHub</a>
-        </nav>
+        <div className="header-tools">
+          <nav className="header-links" aria-label="Project">
+            <a href="#public-index">Index</a>
+            <a href="https://github.com/fenil210/skillscan#cli">CLI</a>
+            <a href="https://github.com/fenil210/skillscan">GitHub</a>
+          </nav>
+          <button type="button" className="theme-toggle" aria-label={themeToggleLabel(theme)} onClick={onToggleTheme}>
+            {theme === "dark" ? <SunIcon /> : <MoonIcon />}
+          </button>
+        </div>
       </header>
 
       <main className="main">
@@ -410,7 +433,7 @@ function ScanResults({
             </div>
             <div className="detail">
               {selected && selectedFile ? (
-                <FindingDetail finding={selected} content={selectedFile.content} />
+                <FindingDetail key={selected.id} finding={selected} content={selectedFile.content} />
               ) : (
                 <p className="rail-empty">Select a finding to inspect the source.</p>
               )}
@@ -467,17 +490,60 @@ function CheckIcon() {
   );
 }
 
+function MoonIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d="M13.2 9.4A5.4 5.4 0 0 1 6.6 2.8 5.5 5.5 0 1 0 13.2 9.4Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function SunIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="2.6" fill="none" stroke="currentColor" strokeWidth="1.4" />
+      <path
+        d="M8 1.6v1.5M8 12.9v1.5M1.6 8h1.5M12.9 8h1.5M3.3 3.3l1.1 1.1M11.6 11.6l1.1 1.1M12.7 3.3l-1.1 1.1M4.4 11.6l-1.1 1.1"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 function FindingDetail({ finding, content }: { finding: Finding; content: string }) {
   const lines = content.split("\n");
+  const [fullFile, setFullFile] = useState(false);
+  const excerpt = lineWindow(lines.length, finding.span.startLine, finding.span.endLine, fullFile);
   const hitRef = useRef<HTMLDivElement>(null);
+  const codeRef = useRef<HTMLDivElement>(null);
   const location = `${finding.file}:${finding.span.startLine}:${finding.span.startColumn}`;
+  const visible = lines.slice(excerpt.startLine - 1, excerpt.endLine);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const pane = codeRef.current;
     const line = hitRef.current;
-    const pane = line?.parentElement;
-    if (!line || !pane) return;
-    pane.scrollTop = Math.max(0, line.offsetTop - 28);
-  }, [finding.id]);
+    if (!pane) return;
+    if (!excerpt.fullFile || !line) {
+      pane.scrollTop = 0;
+      return;
+    }
+    const paneRect = pane.getBoundingClientRect();
+    const lineRect = line.getBoundingClientRect();
+    pane.scrollTop += lineRect.top - paneRect.top - pane.clientHeight / 2 + lineRect.height / 2;
+  }, [finding.id, excerpt.fullFile, excerpt.startLine, content]);
+
+  function showFullFile() {
+    setFullFile(true);
+  }
 
   return (
     <article className="detail-body">
@@ -502,19 +568,48 @@ function FindingDetail({ finding, content }: { finding: Finding; content: string
           <SourceText text={finding.evidence} />
         </p>
       ) : null}
-      <div className="code" role="region" aria-label="Source evidence">
-        {lines.map((line, index) => {
-          const n = index + 1;
-          const hit = n >= finding.span.startLine && n <= finding.span.endLine;
-          return (
-            <div key={n} ref={hit && n === finding.span.startLine ? hitRef : undefined} className={hit ? `code-line hit ${finding.severity}` : "code-line"}>
-              <span className="ln">{n}</span>
-              <span className="src">
-                <SourceText text={line} />
-              </span>
-            </div>
-          );
-        })}
+      <div className="code-viewer">
+        {excerpt.canToggle ? (
+          <div className="code-toolbar">
+            <span className="code-file" title={finding.file}>
+              {finding.file}
+            </span>
+            <button type="button" className="code-toggle" onClick={() => setFullFile((open) => !open)}>
+              {fullFileToggleLabel(excerpt.fullFile, excerpt.totalLines)}
+            </button>
+          </div>
+        ) : null}
+        <div className={excerpt.fullFile ? "code is-full" : "code"} ref={codeRef} role="region" aria-label="Source evidence">
+          {excerpt.hiddenAbove > 0 ? (
+            <button type="button" className="code-gap" onClick={showFullFile}>
+              {hiddenLinesLabel(excerpt.hiddenAbove, "above")}
+            </button>
+          ) : null}
+          {visible.map((line, index) => {
+            const n = excerpt.startLine + index;
+            const hit = isFlaggedLine(n, finding.span.startLine, finding.span.endLine);
+            return (
+              <div key={n} ref={hit && n === finding.span.startLine ? hitRef : undefined} className={hit ? `code-line hit ${finding.severity}` : "code-line"}>
+                <span className="ln">{n}</span>
+                <span className="src">
+                  <SourceText text={line} />
+                </span>
+              </div>
+            );
+          })}
+          {excerpt.hiddenBelow > 0 ? (
+            <button type="button" className="code-gap" onClick={showFullFile}>
+              {hiddenLinesLabel(excerpt.hiddenBelow, "below")}
+            </button>
+          ) : null}
+        </div>
+        {excerpt.canToggle && excerpt.fullFile ? (
+          <div className="code-toolbar footer">
+            <button type="button" className="code-toggle" onClick={() => setFullFile(false)}>
+              {fullFileToggleLabel(true, excerpt.totalLines)}
+            </button>
+          </div>
+        ) : null}
       </div>
     </article>
   );

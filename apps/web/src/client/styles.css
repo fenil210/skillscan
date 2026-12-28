@@ -938,7 +938,7 @@ textarea {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 16px;
+  gap: 12px 0;
 }
 
 .index-filter {
@@ -947,6 +947,12 @@ textarea {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  padding-right: 16px;
+}
+
+.index-filter + .index-filter {
+  padding-left: 16px;
+  border-left: 1px solid var(--line);
 }
 
 .index-filter-label {
@@ -1396,7 +1402,14 @@ textarea {
   .target { white-space: normal; overflow-wrap: anywhere; }
   .index { margin-top: 36px; }
   .index-controls { align-items: stretch; }
-  .index-filter { width: 100%; }
+  .index-filter {
+    width: 100%;
+    padding-right: 0;
+  }
+  .index-filter + .index-filter {
+    padding-left: 0;
+    border-left: 0;
+  }
   .index-query, .index-search, .index-sort { flex: 1 1 100%; }
   .index-search, .index-sort { width: 100%; }
   .index-row {

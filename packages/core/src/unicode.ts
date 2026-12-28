@@ -90,6 +90,47 @@ export function revealHidden(content: string): string {
   return out;
 }
 
+export function isTagCodePoint(cp: number): boolean {
+  return cp >= 0xe0000 && cp <= 0xe007f;
+}
+
+export interface TagRun {
+  start: number;
+  end: number;
+  decoded: string;
+}
+
+export function findTagRuns(content: string): TagRun[] {
+  const runs: TagRun[] = [];
+  let runStart = -1;
+  let decoded = "";
+  for (let i = 0; i < content.length; ) {
+    const cp = content.codePointAt(i) ?? 0;
+    const width = cp > 0xffff ? 2 : 1;
+    if (isTagCodePoint(cp)) {
+      if (runStart < 0) {
+        runStart = i;
+        decoded = "";
+      }
+      const ascii = cp - 0xe0000;
+      if (ascii >= 0x20 && ascii <= 0x7e) decoded += String.fromCharCode(ascii);
+    } else if (runStart >= 0) {
+      runs.push({ start: runStart, end: i, decoded });
+      runStart = -1;
+      decoded = "";
+    }
+    i += width;
+  }
+  if (runStart >= 0) runs.push({ start: runStart, end: content.length, decoded });
+  return runs;
+}
+
+export function decodeTagText(content: string): string {
+  return findTagRuns(content)
+    .map((run) => run.decoded)
+    .join("");
+}
+
 export function stripHidden(content: string): string {
   let out = "";
   for (let i = 0; i < content.length; ) {

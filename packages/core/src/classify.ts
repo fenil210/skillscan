@@ -29,6 +29,10 @@ export function classifyFile(path: string, content = ""): FileKind {
     lower === "agents.md" ||
     lower === ".cursorrules" ||
     lower === "cursorrules" ||
+    lower === ".windsurfrules" ||
+    lower === "windsurfrules" ||
+    lower === "copilot-instructions.md" ||
+    /(^|\/)\.github\/copilot-instructions\.md$/i.test(p) ||
     /\.cursor\/rules\/.+\.mdc$/i.test(p) ||
     lower.endsWith(".mdc")
   ) {
@@ -61,7 +65,7 @@ export function classifyFile(path: string, content = ""): FileKind {
     return "tool-schema";
   }
 
-  if (/\.(ts|tsx|js|jsx|mjs|cjs|py)$/i.test(lower)) {
+  if (/\.(ts|tsx|js|jsx|mjs|cjs|py|sh|bash|zsh)$/i.test(lower)) {
     if (
       /\b(server\.tool|registerTool|@mcp\.tool|McpServer|FastMCP|tools\/list)\b/.test(content) ||
       /modelcontextprotocol|mcp\.server/i.test(content)
@@ -89,8 +93,10 @@ export function shouldScanFile(path: string): boolean {
   if (base === "skillscan.lock.json") return false;
   return (
     classifyFile(p) !== "unknown" ||
-    /\.(md|mdc|json|toml|ts|tsx|js|jsx|mjs|cjs|py)$/i.test(base) ||
+    /\.(md|mdc|json|toml|ts|tsx|js|jsx|mjs|cjs|py|sh|bash|zsh)$/i.test(base) ||
     base === ".cursorrules" ||
+    base === ".windsurfrules" ||
+    base === "copilot-instructions.md" ||
     base === "skill.md"
   );
 }

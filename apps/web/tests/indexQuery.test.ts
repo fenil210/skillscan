@@ -46,9 +46,9 @@ describe("public index data", () => {
     expect(servers).toMatchObject({ total: 100, clean: 23, flagged: 77 });
     expect(overall).toMatchObject({ total: 200, clean: 108, flagged: 92 });
     expect(formatAverage(skills.averageScore)).toBe("98");
-    expect(formatAverage(servers.averageScore)).toBe("87.9");
+    expect(formatAverage(servers.averageScore)).toBe("89.3");
     expect(skills.averageScore).toBeCloseTo(97.99, 2);
-    expect(servers.averageScore).toBeCloseTo(87.91, 2);
+    expect(servers.averageScore).toBeCloseTo(89.29, 2);
   });
 
   it("rewrites only the deprecation-only MCP descriptions", () => {

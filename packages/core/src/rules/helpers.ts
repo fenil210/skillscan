@@ -1,5 +1,6 @@
+import { findingClassFor, remediationFor } from "../finding-class.js";
 import { snippetForSpan, spanFromIndex, lineStarts } from "../span.js";
-import type { Category, FileKind, Finding, Severity, SourceFile } from "../types.js";
+import type { Category, FileKind, Finding, FindingClass, Severity, SourceFile } from "../types.js";
 
 export interface RuleContext {
   file: SourceFile;
@@ -20,6 +21,8 @@ export function makeFinding(
     start: number;
     end: number;
     evidence?: string;
+    findingClass?: FindingClass;
+    remediation?: string;
   },
 ): Finding {
   const span = spanFromIndex(ctx.file.content, partial.start, partial.end, ctx.starts);
@@ -36,6 +39,8 @@ export function makeFinding(
     span,
     snippet: snippetForSpan(ctx.file.content, span),
     evidence: partial.evidence,
+    findingClass: partial.findingClass ?? findingClassFor(partial.ruleId, ctx.file.path),
+    remediation: partial.remediation ?? remediationFor(partial.ruleId, ctx.file.path, partial.evidence),
   };
 }
 
@@ -87,6 +92,8 @@ export function isDocLike(ctx: RuleContext): boolean {
   const base = ctx.file.path.replace(/\\/g, "/").split("/").pop()?.toLowerCase() ?? "";
   return base === "readme.md" || base === "skill.md" || /\.(?:md|markdown|mdc)$/.test(base);
 }
+
+export { isInstallDocPath } from "../finding-class.js";
 
 export function contextFor(file: SourceFile, kind: FileKind): RuleContext {
   return { file, kind, starts: lineStarts(file.content) };

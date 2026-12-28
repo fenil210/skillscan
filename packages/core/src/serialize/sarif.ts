@@ -53,9 +53,13 @@ export function toSarif(result: ScanResult): object {
           properties: {
             severity: finding.severity,
             category: finding.category,
+            findingClass: finding.findingClass,
             exploit: finding.exploit,
+            remediation: finding.remediation,
             score: result.score,
             grade: result.grade,
+            threatCount: result.threatCount,
+            hygieneCount: result.hygieneCount,
           },
         })),
       },

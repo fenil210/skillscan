@@ -10,6 +10,8 @@ export function toMarkdown(result: ScanResult): string {
   lines.push(
     `- Findings: ${result.findings.length} (critical ${result.counts.critical}, high ${result.counts.high}, medium ${result.counts.medium}, low ${result.counts.low}, info ${result.counts.info})`,
   );
+  lines.push(`- Threat findings: ${result.threatCount}`);
+  lines.push(`- Hygiene findings: ${result.hygieneCount}`);
   lines.push("");
   if (result.findings.length === 0) {
     lines.push("No findings.");
@@ -24,9 +26,11 @@ export function toMarkdown(result: ScanResult): string {
     lines.push(`- Rule: \`${finding.ruleId}\``);
     lines.push(`- Location: \`${finding.file}:${finding.span.startLine}:${finding.span.startColumn}\``);
     lines.push(`- Category: ${finding.category}`);
+    if (finding.findingClass) lines.push(`- Class: ${finding.findingClass}`);
     lines.push(`- ${finding.message}`);
     lines.push(`- Exploit: ${finding.exploit}`);
     lines.push(`- Fix: ${finding.fix}`);
+    if (finding.remediation) lines.push(`- Remediation: ${finding.remediation}`);
     if (finding.evidence) lines.push(`- Evidence: \`${finding.evidence.replace(/`/g, "'")}\``);
     lines.push("");
     lines.push("```");

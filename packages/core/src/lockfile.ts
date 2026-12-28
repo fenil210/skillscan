@@ -1,3 +1,4 @@
+import { withFindingMeta } from "./finding-class.js";
 import type { Finding, Lockfile, ToolFingerprint } from "./types.js";
 
 export function createLockfile(tools: ToolFingerprint[], createdAt = new Date().toISOString()): Lockfile {
@@ -69,7 +70,7 @@ export function verifyLockfile(tools: ToolFingerprint[], lockfile: Lockfile): Fi
     }
   }
 
-  return findings;
+  return findings.map(withFindingMeta);
 }
 
 function toolKey(name: string, server?: string): string {

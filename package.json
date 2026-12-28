@@ -18,10 +18,12 @@
     "build:web": "npm run build -w @skillscan/web",
     "typecheck": "npm run typecheck -w @skillscan/core && npm run build -w @skillscan/core && npm run typecheck -w @skillscan/cli && npm run typecheck -w @skillscan/web",
     "test": "vitest run",
+    "refresh-curated-index": "tsx scripts/refresh-curated-index.ts",
     "dev:web": "npm run dev -w @skillscan/web"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
+    "tsx": "^4.23.16",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8"
   }

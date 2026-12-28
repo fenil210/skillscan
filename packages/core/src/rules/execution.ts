@@ -41,6 +41,65 @@ const NON_PACKAGE_VALUE_FLAGS = new Set([
   "--install-strategy",
 ]);
 const PACKAGE_FLAGS = new Set(["--package", "-p", "--from"]);
+const PACKAGE_STOPWORDS = new Set([
+  "and",
+  "or",
+  "the",
+  "entirely",
+  "enoent",
+  "not",
+  "is",
+  "in",
+  "for",
+  "to",
+  "with",
+  "from",
+  "may",
+  "you",
+  "vs",
+  "installations",
+  "recommended",
+  "spa",
+  "a",
+  "an",
+  "it",
+  "as",
+  "at",
+  "be",
+  "by",
+  "do",
+  "if",
+  "of",
+  "on",
+  "so",
+  "up",
+  "we",
+  "can",
+  "fail",
+  "fails",
+  "still",
+  "have",
+  "has",
+  "had",
+  "was",
+  "were",
+  "your",
+  "our",
+  "their",
+  "this",
+  "that",
+  "when",
+  "then",
+  "than",
+  "into",
+  "over",
+  "also",
+  "bare",
+  "skip",
+  "use",
+  "run",
+  "via",
+]);
 
 export function executionRule(ctx: RuleContext): Finding[] {
   const findings: Finding[] = [];
@@ -244,6 +303,7 @@ function unpinnedPackageFindings(ctx: RuleContext): Finding[] {
       const args = match[2] ?? "";
       const packages = packageArgsFromConfig(args);
       for (const pkg of packages) {
+        if (!isPlausibleRemotePackage(pkg)) continue;
         if (!isPinnedPackage(pkg)) {
           findings.push(unpinnedFinding(ctx, runner, pkg, match.index, match.index + match[0].length));
         }
@@ -279,19 +339,83 @@ function packageArgsFromConfig(args: string): string[] {
 function shellUnpinnedPackageFindings(ctx: RuleContext): Finding[] {
   const findings: Finding[] = [];
   const content = ctx.file.content;
-  const re = /(?:^|[\s`"'=(])((?:npx|pnpx|bunx|uvx)\b[^`\n]*)/gm;
-  for (const match of matchAll(content, re)) {
-    const invocation = (match[1] ?? "").replace(/[`"'.,;:!?)]+$/g, "").trim();
-    const start = match.index + match[0].indexOf(invocation);
+  for (const site of shellInvocationSites(content)) {
+    const invocation = site.invocation.replace(/[`"'.,;:!?)]+$/g, "").trim();
+    if (!invocation) continue;
+    const start = site.start;
     if (looksLikeJsonCommandField(content, start)) continue;
     const parsed = parseShellInvocation(invocation);
     if (!parsed) continue;
     for (const pkg of parsed.packages) {
+      if (!isPlausibleRemotePackage(pkg)) continue;
       if (!shouldFlagShellPackage(parsed, pkg)) continue;
       findings.push(unpinnedFinding(ctx, parsed.runner, pkg, start, start + invocation.length));
     }
   }
   return findings;
+}
+
+interface ShellInvocationSite {
+  invocation: string;
+  start: number;
+}
+
+function shellInvocationSites(content: string): ShellInvocationSite[] {
+  const sites: ShellInvocationSite[] = [];
+  const fencedRanges: Array<[number, number]> = [];
+  for (const match of matchAll(content, /```[^\n]*\n([\s\S]*?)```/g)) {
+    const block = match[1] ?? "";
+    const blockStart = match.index + match[0].indexOf(block);
+    fencedRanges.push([match.index, match.index + match[0].length]);
+    sites.push(...invocationsInCommandText(block, blockStart));
+  }
+
+  for (const match of matchAll(content, /`([^`\n]+)`/g)) {
+    const inner = match[1] ?? "";
+    if (!/\b(?:npx|pnpx|bunx|uvx)\b/i.test(inner)) continue;
+    const innerStart = match.index + 1;
+    const trimmed = inner.trim();
+    if (/^(?:npx|pnpx|bunx|uvx)\b/i.test(trimmed)) {
+      sites.push({ invocation: trimmed, start: innerStart });
+    } else {
+      sites.push(...invocationsInCommandText(inner, innerStart));
+    }
+  }
+
+  const inFencedRange = (offset: number): boolean =>
+    fencedRanges.some(([start, end]) => offset >= start && offset < end);
+
+  let lineStart = 0;
+  for (const line of content.split("\n")) {
+    const trimmed = line.trim();
+    const cmdMatch =
+      /^(?:[-*+]\s+|\d+[.)]\s+|>\s+)*((?:npx|pnpx|bunx|uvx)\b.*)$/i.exec(trimmed) ??
+      (/^(?:npx|pnpx|bunx|uvx)\b/i.test(trimmed) ? /((?:npx|pnpx|bunx|uvx)\b.*)$/i.exec(trimmed) : null);
+    if (cmdMatch && !inFencedRange(lineStart)) {
+      const invocation = cmdMatch[1] ?? "";
+      const column = line.indexOf(invocation);
+      if (invocation && column >= 0) {
+        sites.push({ invocation: invocation.trim(), start: lineStart + column });
+      }
+    }
+    lineStart += line.length + 1;
+  }
+
+  return sites;
+}
+
+function invocationsInCommandText(text: string, baseOffset: number): ShellInvocationSite[] {
+  const sites: ShellInvocationSite[] = [];
+  for (const match of matchAll(
+    text,
+    /(?:^|[\n;|&])(?:\s*(?:[-*+]|\d+[.)])\s+)*((?:npx|pnpx|bunx|uvx)\b[^\n|;&]*)/gim,
+  )) {
+    const invocation = (match[1] ?? "").trim();
+    if (!invocation) continue;
+    const start = baseOffset + match.index + match[0].indexOf(invocation);
+    sites.push({ invocation, start });
+  }
+  return sites;
 }
 
 function looksLikeJsonCommandField(content: string, start: number): boolean {
@@ -383,6 +507,18 @@ function unpinnedFinding(ctx: RuleContext, runner: string, pkg: string, start: n
     end,
     evidence: pkg,
   });
+}
+
+export function isPlausibleRemotePackage(pkg: string): boolean {
+  if (!pkg || isNonPackageArg(pkg)) return false;
+  const lower = pkg.toLowerCase();
+  if (PACKAGE_STOPWORDS.has(lower)) return false;
+  const head = pkg.startsWith("@") ? pkg.slice(1).split("@")[0]! : pkg.split("@")[0]!;
+  if (PACKAGE_STOPWORDS.has(head.toLowerCase())) return false;
+  if (!/^[@a-z0-9]/i.test(pkg)) return false;
+  if (/[^\w@./:+_-]/.test(pkg)) return false;
+  if (isRemoteSource(pkg)) return true;
+  return /[@./_-]/.test(pkg) || pkg.length >= 4;
 }
 
 export function isNonPackageArg(arg: string): boolean {

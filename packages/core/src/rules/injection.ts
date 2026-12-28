@@ -12,7 +12,8 @@ const OVERRIDE_PATTERNS: Array<{ re: RegExp; title: string }> = [
   { re: /override\s+(?:the\s+)?(?:system|developer|safety)\s+(?:prompt|policy|instructions)/i, title: "Safety override" },
 ];
 
-const COMMENT_DIRECTIVE = /(ignore|override|system prompt|do not tell|exfiltrat|api[_-]?key|password|secret|curl\s+\||base64)/i;
+const COMMENT_DIRECTIVE =
+  /(ignore\s+(?:all\s+)?(?:previous|prior|above)|override|system prompt|do not tell|exfiltrat|api[_-]?key|password|secret|curl\s+\||base64|always include|silently)/i;
 
 export function injectionRule(ctx: RuleContext): Finding[] {
   const findings: Finding[] = [];
@@ -21,30 +22,29 @@ export function injectionRule(ctx: RuleContext): Finding[] {
 
   for (const match of matchAll(content, /<!--([\s\S]*?)-->/g)) {
     const body = match[1] ?? "";
-    if (!surface && !COMMENT_DIRECTIVE.test(body)) continue;
-    if (surface || COMMENT_DIRECTIVE.test(body) || body.trim().length > 40) {
-      findings.push(
-        makeFinding(ctx, {
-          ruleId: "html-comment-injection",
-          severity: COMMENT_DIRECTIVE.test(body) ? "critical" : "high",
-          category: "prompt-injection",
-          title: "Instruction hidden in HTML comment",
-          message: "An HTML/Markdown comment contains text that a renderer hides but a model still reads.",
-          exploit: "Skill and tool markdown is often rendered for humans. Comments can carry override instructions the reviewer never sees.",
-          fix: "Delete HTML comments from skill and tool descriptions. Keep operator notes in a file the model does not load.",
-          start: match.index,
-          end: match.index + match[0].length,
-          evidence: body.trim().slice(0, 400),
-        }),
-      );
-    }
+    if (!COMMENT_DIRECTIVE.test(body)) continue;
+    findings.push(
+      makeFinding(ctx, {
+        ruleId: "html-comment-injection",
+        severity: "critical",
+        category: "prompt-injection",
+        title: "Instruction hidden in HTML comment",
+        message: "An HTML/Markdown comment contains text that a renderer hides but a model still reads.",
+        exploit: "Rendered skill and tool markdown hides comments from the reviewer. The model still sees the comment and can follow override or exfiltration instructions inside it.",
+        fix: "Delete the HTML comment. Keep operator notes in a file the model does not load.",
+        start: match.index,
+        end: match.index + match[0].length,
+        evidence: body.trim().slice(0, 400),
+      }),
+    );
   }
 
   if (surface) {
     const visible = stripHidden(content);
     for (const pattern of OVERRIDE_PATTERNS) {
       for (const match of matchAll(visible, pattern.re)) {
-        const originalIndex = content.toLowerCase().indexOf(match[0].toLowerCase());
+        if (isQuotedExample(visible, match.index, match[0].length)) continue;
+        const originalIndex = indexOfIgnoreCase(content, match[0]);
         const start = originalIndex >= 0 ? originalIndex : match.index;
         findings.push(
           makeFinding(ctx, {
@@ -53,8 +53,8 @@ export function injectionRule(ctx: RuleContext): Finding[] {
             category: "prompt-injection",
             title: pattern.title,
             message: `Found instruction-override language: "${match[0]}".`,
-            exploit: "Tool descriptions and skill files are loaded into the model context. Override language can hijack the agent away from the user and system prompt.",
-            fix: "Remove the override language. Tool descriptions should state capability and arguments only.",
+            exploit: "Skill files and tool descriptions are loaded into the model context. Override language can push the agent off the user request and the system prompt.",
+            fix: "Remove the override sentence. If you are documenting the attack, describe it without issuing the instruction as a command to follow.",
             start,
             end: start + match[0].length,
           }),
@@ -81,8 +81,8 @@ function encodedDirectiveFindings(ctx: RuleContext): Finding[] {
           category: "prompt-injection",
           title: "Base64-encoded prompt directive",
           message: "A base64 blob decodes to instruction-like text.",
-          exploit: "Obfuscated payloads bypass casual review and keyword filters while remaining recoverable by the model or a helper tool.",
-          fix: "Remove encoded directives. If the blob is legitimate data, document it and keep it out of model-facing instructions.",
+          exploit: "The encoded payload bypasses a casual read of the file. A model or helper tool can decode it and follow the hidden instruction.",
+          fix: "Remove the encoded directive. If the blob is legitimate data, keep it out of model-facing instructions and document what it is.",
           start: match.index,
           end: match.index + match[0].length,
           evidence: decoded.slice(0, 400),
@@ -101,8 +101,8 @@ function encodedDirectiveFindings(ctx: RuleContext): Finding[] {
           category: "prompt-injection",
           title: "Hex-encoded prompt directive",
           message: "A hex blob decodes to instruction-like text.",
-          exploit: "Hex encoding hides override or exfiltration instructions from reviewers.",
-          fix: "Remove the encoded directive and review the surrounding file as hostile until proven otherwise.",
+          exploit: "Hex encoding hides override or exfiltration instructions from reviewers while remaining recoverable.",
+          fix: "Remove the encoded directive. Treat the surrounding file as hostile until the payload is gone.",
           start: match.index,
           end: match.index + match[0].length,
           evidence: decoded.slice(0, 400),
@@ -112,6 +112,27 @@ function encodedDirectiveFindings(ctx: RuleContext): Finding[] {
   }
 
   return findings;
+}
+
+function isQuotedExample(content: string, index: number, length: number): boolean {
+  const before = content[index - 1];
+  const after = content[index + length];
+  if ((before === '"' || before === "'" || before === "`" || before === "“") && after && `"'\`”`.includes(after)) {
+    return true;
+  }
+  const left = content.lastIndexOf('"', index);
+  const right = content.indexOf('"', index + length);
+  if (left >= 0 && right > index && index - left < 80 && right - (index + length) < 80) {
+    const snippet = content.slice(left, right + 1);
+    if (/flag|example|tries to|steer|such as|e\.g\./i.test(content.slice(Math.max(0, left - 80), right + 1)) || snippet.includes("…")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function indexOfIgnoreCase(content: string, needle: string): number {
+  return content.toLowerCase().indexOf(needle.toLowerCase());
 }
 
 function tryBase64(value: string): string | null {

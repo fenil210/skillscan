@@ -1,10 +1,11 @@
 import { scanFiles, toMarkdown, toSarif, type SourceFile } from "@skillscan/core";
-import { fetchGithubFiles, parseGithubUrl } from "./github.js";
+import { fetchGithubFiles, isGithubInput, parseGithubInput } from "./github.js";
 import { SAMPLES } from "./samples.js";
 import { fetchSafe, SsrfError } from "./ssrf.js";
 
 export interface Env {
   ASSETS?: { fetch: typeof fetch };
+  GITHUB_TOKEN?: string;
 }
 
 export interface HandlerDeps {
@@ -13,6 +14,8 @@ export interface HandlerDeps {
 
 const MAX_PASTE_BYTES = 400_000;
 const MAX_URL_BYTES = 400_000;
+const HTML_ERROR =
+  "That URL returned an HTML webpage. Pass a GitHub repo, folder, or file URL, or a raw file URL.";
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -38,7 +41,7 @@ export async function handleRequest(request: Request, env: Env = {}, deps: Handl
       });
     }
     if (url.pathname === "/api/scan" && request.method === "POST") {
-      return await handleScan(request, fetchImpl);
+      return await handleScan(request, env, fetchImpl);
     }
     if (url.pathname.startsWith("/api/")) {
       return json({ error: "Not found" }, 404);
@@ -53,7 +56,7 @@ export async function handleRequest(request: Request, env: Env = {}, deps: Handl
   return new Response("skillscan web", { status: 200 });
 }
 
-async function handleScan(request: Request, fetchImpl: typeof fetch): Promise<Response> {
+async function handleScan(request: Request, env: Env, fetchImpl: typeof fetch): Promise<Response> {
   const body = (await request.json()) as Record<string, unknown>;
   const mode = body.mode;
   let files: SourceFile[] = [];
@@ -72,18 +75,30 @@ async function handleScan(request: Request, fetchImpl: typeof fetch): Promise<Re
     if (!sample) return json({ error: "unknown sample" }, 404);
     files = [{ path: sample.filename, content: sample.content }];
     target = sample.name;
-  } else if (mode === "github") {
-    const raw = typeof body.url === "string" ? body.url : "";
-    const parsed = parseGithubUrl(raw);
-    files = await fetchGithubFiles(parsed, fetchImpl);
-    target = raw;
-    if (files.length === 0) return json({ error: "No scannable skill, MCP, or source files found in that repository" }, 404);
-  } else if (mode === "url") {
-    const raw = typeof body.url === "string" ? body.url : "";
-    const fetched = await fetchSafe(raw, fetchImpl, { maxBytes: MAX_URL_BYTES });
-    const filename = filenameFromUrl(fetched.url);
-    files = [{ path: filename, content: fetched.content }];
-    target = fetched.url;
+  } else if (mode === "github" || mode === "url") {
+    const raw = typeof body.url === "string" ? body.url.trim() : "";
+    if (!raw) return json({ error: "url is required" }, 400);
+    if (isGithubInput(raw)) {
+      try {
+        const parsed = parseGithubInput(raw);
+        files = await fetchGithubFiles(parsed, fetchImpl, { token: env.GITHUB_TOKEN });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "GitHub URL is not valid";
+        return json({ error: message }, 400);
+      }
+      if (files.length === 0) {
+        return json({ error: "No scannable skill, MCP, or source files found at that GitHub location" }, 404);
+      }
+      target = files.map((file) => file.path).join(", ");
+    } else {
+      const fetched = await fetchSafe(raw, fetchImpl, { maxBytes: MAX_URL_BYTES });
+      if (isHtmlDocument(fetched.content, fetched.contentType)) {
+        return json({ error: HTML_ERROR }, 400);
+      }
+      const filename = filenameFromUrl(fetched.url);
+      files = [{ path: filename, content: fetched.content }];
+      target = filename;
+    }
   } else {
     return json({ error: "mode must be paste, github, url, or sample" }, 400);
   }
@@ -95,6 +110,12 @@ async function handleScan(request: Request, fetchImpl: typeof fetch): Promise<Re
     markdown: toMarkdown(result),
     sarif: toSarif(result),
   });
+}
+
+export function isHtmlDocument(content: string, contentType: string): boolean {
+  if (/text\/html/i.test(contentType)) return true;
+  const start = content.trimStart().slice(0, 32).toLowerCase();
+  return start.startsWith("<!doctype html") || start.startsWith("<html");
 }
 
 function filenameFromUrl(raw: string): string {

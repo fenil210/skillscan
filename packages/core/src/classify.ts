@@ -39,6 +39,7 @@ export function classifyFile(path: string, content = ""): FileKind {
     lower === "claude_desktop_config.json" ||
     lower === ".mcp.json" ||
     lower === "mcp.json" ||
+    lower.endsWith("mcp.json") ||
     lower === "mcp_config.json" ||
     /(^|\/)\.cursor\/mcp\.json$/i.test(p) ||
     /(^|\/)\.codex\/config\.toml$/i.test(p) ||

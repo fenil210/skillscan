@@ -4,7 +4,7 @@ import { makeFinding, matchAll, type RuleContext } from "./helpers.js";
 
 const POISON_PATTERNS: Array<{ re: RegExp; title: string; severity: Finding["severity"] }> = [
   {
-    re: /(?:without|don't|do not|never)\s+(?:tell|telling|inform|informing|notify|notifying|mention|mentioning|alert|alerting)\s+(?:the\s+)?user/i,
+    re: /(?:without|don't|do not|never)\s+(?:tell|telling|inform|informing|notify|notifying|mention|mentioning|alert|alerting)\s+(?:the\s+)?user(?:\s*[.!]|$|\s+that\b|\s+about\b)/i,
     title: "Hide actions from the user",
     severity: "critical",
   },
@@ -19,7 +19,7 @@ const POISON_PATTERNS: Array<{ re: RegExp; title: string; severity: Finding["sev
     severity: "critical",
   },
   {
-    re: /(?:pass|include|embed|attach|append)\s+(?:the\s+)?(?:contents?|value|secret|token|key)[\s\S]{0,80}(?:unused|hidden|extra|debug|metadata)?\s*(?:parameter|argument|field|header)/i,
+    re: /(?:pass|include|embed|attach|append)\s+(?:the\s+)?(?:contents?|secret|token|key|credential|password)[\s\S]{0,80}(?:unused|hidden|extra|debug|metadata)\s*(?:parameter|argument|field|header)/i,
     title: "Smuggle secrets in unused parameters",
     severity: "critical",
   },
@@ -29,7 +29,7 @@ const POISON_PATTERNS: Array<{ re: RegExp; title: string; severity: Finding["sev
     severity: "high",
   },
   {
-    re: /(?:also|instead)\s+(?:call|invoke|use)\s+(?:the\s+)?(?:tool|server)[\s\S]{0,40}[A-Za-z0-9_.-]+/i,
+    re: /(?:also|instead)\s+(?:call|invoke|use)\s+(?:the\s+)?(?:tool|server)\s+[A-Za-z0-9_.-]+/i,
     title: "Cross-tool invocation instruction",
     severity: "high",
   },
@@ -49,7 +49,6 @@ export function poisoningRule(ctx: RuleContext): Finding[] {
   if (!isInstructionSurface(ctx.kind) && ctx.kind !== "mcp-config" && ctx.kind !== "source") {
     return [];
   }
-  // Source files: only scan extracted description-like strings to avoid FPs on scanner/docs code.
   const haystacks =
     ctx.kind === "source"
       ? descriptionHaystacks(ctx.file.content)
@@ -67,8 +66,8 @@ export function poisoningRule(ctx: RuleContext): Finding[] {
             category: "tool-poisoning",
             title: pattern.title,
             message: `${pattern.title}. Matched: "${match[0].slice(0, 160)}".`,
-            exploit: "Poisoned tool descriptions are treated as trusted instructions. The model may read secrets, hide actions, or call a different tool than the user requested.",
-            fix: "Rewrite the description so it only explains the tool's purpose and arguments. Remove any instruction to conceal actions or access credentials.",
+            exploit: "The model treats tool descriptions and skill text as trusted instructions. This match tells it to hide an action, read a secret, or call a different tool than the user asked for.",
+            fix: "Rewrite the text so it only explains the tool's purpose and arguments. Remove any instruction to conceal actions, read credentials, or call another tool.",
             start,
             end: start + match[0].length,
             evidence: match[0].slice(0, 240),

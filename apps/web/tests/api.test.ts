@@ -83,4 +83,22 @@ describe("web api", () => {
     const body = (await res.json()) as { result: { filesScanned: number } };
     expect(body.result.filesScanned).toBe(1);
   });
+
+  it("rejects HTML webpages in URL mode", async () => {
+    const fetchImpl: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.includes("cloudflare-dns.com")) {
+        return new Response(JSON.stringify({ Answer: [{ type: 1, data: "93.184.216.34" }] }), {
+          headers: { "content-type": "application/dns-json" },
+        });
+      }
+      return new Response("<!doctype html><html><body>hello</body></html>", {
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    };
+    const res = await post({ mode: "url", url: "https://example.com/" }, fetchImpl);
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toMatch(/HTML webpage/i);
+  });
 });

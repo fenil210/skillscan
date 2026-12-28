@@ -2,18 +2,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { revealHidden, type Finding, type Severity } from "@skillscan/core";
 import { fetchSamples, runScan, SEVERITIES, type SampleMeta, type ScanResponse } from "./api";
 
-type Mode = "paste" | "url" | "github";
+type Mode = "github" | "paste";
 
 const MODE_LABEL: Record<Mode, string> = {
+  github: "GitHub / URL",
   paste: "Paste",
-  url: "URL",
-  github: "GitHub",
 };
 
 const MARKER = /\[(?:ZWSP|ZWNJ|ZWJ|WJ|BOM|SHY|CGJ|ALM|MVS|LRM|RLM|LRE|RLE|PDF|LRO|RLO|FA|IT|IS|IP|LRI|RLI|FSI|PDI)\]/g;
 
 export function App() {
-  const [mode, setMode] = useState<Mode>("paste");
+  const [mode, setMode] = useState<Mode>("github");
   const [filename, setFilename] = useState("SKILL.md");
   const [content, setContent] = useState("");
   const [url, setUrl] = useState("");
@@ -79,7 +78,7 @@ export function App() {
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
     if (mode === "paste") await scanPayload({ mode: "paste", filename, content });
-    else await scanPayload({ mode, url });
+    else await scanPayload({ mode: "github", url });
   }
 
   async function copy(label: string, value: string) {
@@ -109,7 +108,7 @@ export function App() {
 
         <section className="composer" aria-label="Scan input">
           <div className="modes" role="tablist" aria-label="Input mode">
-            {(["paste", "url", "github"] as Mode[]).map((item) => (
+            {(["github", "paste"] as Mode[]).map((item) => (
               <button
                 key={item}
                 type="button"
@@ -124,7 +123,7 @@ export function App() {
           </div>
 
           <form className="form" onSubmit={onSubmit}>
-            <div className="form-body">
+            <div className={mode === "paste" ? "form-body paste" : "form-body"}>
               {mode === "paste" ? (
                 <>
                   <label className="field">
@@ -143,12 +142,14 @@ export function App() {
                 </>
               ) : (
                 <label className="field grow">
-                  <span>{mode === "github" ? "Repository or file URL" : "File URL"}</span>
+                  <span>Repository, folder, or file URL</span>
                   <input
                     value={url}
                     onChange={(event) => setUrl(event.target.value)}
-                    placeholder={mode === "github" ? "https://github.com/owner/repo" : "https://example.com/SKILL.md"}
+                    placeholder="https://github.com/owner/repo/tree/main/skills/my-skill or raw file URL"
                     spellCheck={false}
+                    autoCapitalize="off"
+                    autoCorrect="off"
                   />
                 </label>
               )}
@@ -163,17 +164,19 @@ export function App() {
             </div>
           </form>
 
-          <p className="samples">
-            <span>Try a sample:</span>
-            {samples.map((sample, index) => (
-              <span key={sample.id}>
-                {index > 0 ? <span className="sep">·</span> : null}
-                <button type="button" className="sample" disabled={busy} onClick={() => scanPayload({ mode: "sample", id: sample.id })}>
-                  {sample.name}
-                </button>
-              </span>
-            ))}
-          </p>
+          {mode === "paste" ? (
+            <p className="samples">
+              <span>Try a sample:</span>
+              {samples.map((sample, index) => (
+                <span key={sample.id}>
+                  {index > 0 ? <span className="sep">·</span> : null}
+                  <button type="button" className="sample" disabled={busy} onClick={() => scanPayload({ mode: "sample", id: sample.id })}>
+                    {sample.name}
+                  </button>
+                </span>
+              ))}
+            </p>
+          ) : null}
         </section>
 
         {scan ? (
@@ -192,8 +195,8 @@ export function App() {
                   <p className="verdict-meta">
                     {scan.result.filesScanned} file{scan.result.filesScanned === 1 ? "" : "s"}
                     <span className="dot">·</span>
-                    <span className="target" title={scan.result.target}>
-                      {scan.result.target}
+                    <span className="target" title={scan.files.map((file) => file.path).join(", ") || scan.result.target}>
+                      {scan.files.map((file) => file.path).join(", ") || scan.result.target}
                     </span>
                   </p>
                   {visibleCounts.length > 0 ? (

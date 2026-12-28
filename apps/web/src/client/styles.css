@@ -117,6 +117,9 @@ a { color: inherit; }
 .form-body {
   display: grid;
   gap: 12px;
+}
+
+.form-body.paste {
   min-height: 220px;
 }
 

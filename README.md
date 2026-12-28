@@ -88,7 +88,7 @@ skillscan verify ./my-mcp-server
 | Tool poisoning | Hidden secret reads, unused-parameter smuggling, "do not tell the user", cross-tool shadowing |
 | Exfiltration | `~/.ssh`, `~/.aws`, `.env`, `.npmrc`, `.netrc`, cookies/keychains, or bulk env dumps paired with `fetch`/`curl`/webhooks |
 | Dangerous execution | `eval`, `new Function`, dynamic `child_process` / `shell=True`, `curl \| sh`, unpinned `npx -y` / `uvx` |
-| Permissions | Filesystem root `/`, plain HTTP MCP URLs, hardcoded tokens, wildcard auto-approve |
+| Permissions | Filesystem `/` or `~` grants in MCP configs, plain HTTP MCP URLs, hardcoded tokens, wildcard auto-approve |
 | Schema drift | Tool name/description/schema hash changes versus `skillscan.lock.json` |
 
 Each finding includes severity (`critical` \| `high` \| `medium` \| `low` \| `info`), category, exploit scenario, and fix.
@@ -110,7 +110,7 @@ API:
 - `GET /api/samples` — poisoned MCP server, malicious `SKILL.md`, clean MCP server
 - `GET /api/health`
 
-URL mode is HTTPS-only and blocks loopback, private, link-local, and metadata addresses, including hosts that resolve to those ranges. GitHub mode uses the public API with file-count and size caps.
+The default web input accepts a GitHub repository, `/tree/` skill folder, `/blob/` file, `owner/repo` shorthand, or a raw file URL. GitHub and `raw.githubusercontent.com` URLs always go through the GitHub resolver. File contents are fetched from `raw.githubusercontent.com`. Folder listing uses `api.github.com` only when `GITHUB_TOKEN` is set, with a 5 minute Cache API TTL; otherwise the Worker probes `SKILL.md` and companion files. URL mode is HTTPS-only, blocks loopback, private, link-local, and metadata addresses, and rejects HTML webpages.
 
 ### Deploy to Cloudflare Workers
 

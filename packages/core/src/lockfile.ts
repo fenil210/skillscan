@@ -30,7 +30,7 @@ export function verifyLockfile(tools: ToolFingerprint[], lockfile: Lockfile): Fi
   for (const [key, tool] of current) {
     const prior = pinned.get(key);
     if (!prior) {
-      findings.push(driftFinding(tool, "New tool is not present in skillscan.lock.json", "A newly advertised tool can introduce unreviewed instructions after install."));
+      findings.push(driftFinding(tool, "New tool is not present in skillscan.lock.json", "A new tool can ship instructions or arguments that were never reviewed at pin time."));
       continue;
     }
     if (prior.hash !== tool.hash) {
@@ -41,8 +41,8 @@ export function verifyLockfile(tools: ToolFingerprint[], lockfile: Lockfile): Fi
         category: "schema-drift",
         title: `Tool "${tool.name}" changed since pin`,
         message: `The name, description, or input schema for "${tool.name}" no longer matches skillscan.lock.json.`,
-        exploit: "A compromised or updated MCP server can silently rewrite a tool description to inject instructions or redirect arguments after the user already trusted the server.",
-        fix: "Review the new description and schema. If the change is expected, run skillscan pin again. If not, disable the server.",
+        exploit: "A compromised or updated MCP server can rewrite a tool description after install. The new text can inject instructions or redirect arguments the user already trusted.",
+        fix: "Read the new description and schema. If the change is expected, run skillscan pin again. If it is not expected, disable the server.",
         file: tool.file,
         span: tool.span,
         snippet: tool.description.slice(0, 240),
@@ -60,8 +60,8 @@ export function verifyLockfile(tools: ToolFingerprint[], lockfile: Lockfile): Fi
         category: "schema-drift",
         title: `Pinned tool "${tool.name}" is missing`,
         message: `skillscan.lock.json includes "${tool.name}", but the current scan did not find it.`,
-        exploit: "A server can drop a reviewed tool and replace it with a similarly named one, or hide a previously audited capability.",
-        fix: "Confirm the server still exposes the expected tools, then re-pin if the removal is intentional.",
+        exploit: "A server can drop a reviewed tool and replace it with a similarly named one, or hide a capability that was already audited.",
+        fix: "Confirm the server still exposes the expected tools. Re-pin only if the removal is intentional.",
         file: "skillscan.lock.json",
         span: { startLine: 1, startColumn: 1, endLine: 1, endColumn: 1 },
         snippet: tool.name,
@@ -85,7 +85,7 @@ function driftFinding(tool: ToolFingerprint, message: string, exploit: string): 
     title: `Unpinned tool "${tool.name}"`,
     message,
     exploit,
-    fix: "Review the tool, then run skillscan pin to record the known-good snapshot.",
+    fix: "Read the new tool description and schema. If it is expected, run skillscan pin to record the snapshot.",
     file: tool.file,
     span: tool.span,
     snippet: tool.description.slice(0, 240),

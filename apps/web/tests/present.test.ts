@@ -81,6 +81,8 @@ describe("viral frontend helpers", () => {
         grade: "A",
         counts: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
         tools: [],
+        threatCount: 0,
+        hygieneCount: 0,
       },
       "https://skillscan.knocklane.dev/r/github/fenil210/skillscan",
     );
@@ -150,6 +152,8 @@ describe("viral frontend helpers", () => {
         grade: "A",
         counts: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
         tools: [],
+        threatCount: 0,
+        hygieneCount: 0,
       },
       files: [{ path: "SKILL.md", content: "# Clean\n" }],
     });
@@ -157,6 +161,42 @@ describe("viral frontend helpers", () => {
     expect(report.githubOwner).toBe("fenil210");
     expect(report.files[0]?.path).toBe("SKILL.md");
     expect(report.markdown).toContain("100/100");
+  });
+
+  it("normalizes the public report API payload", () => {
+    const report = normalizeReportPayload({
+      id: "getsentry-sentry-mcp",
+      target: "Sentry MCP",
+      repo: "getsentry/sentry-mcp",
+      source: "https://github.com/getsentry/sentry-mcp",
+      type: "mcp",
+      grade: "B",
+      score: 84,
+      summary: "Sentry MCP server",
+      findings: [
+        {
+          ruleId: "unpinned-remote-package",
+          title: "Unpinned package",
+          severity: "medium",
+          category: "dangerous-execution",
+          file: "README.md",
+          line: 12,
+          column: 1,
+          excerpt: "npx -y @sentry/mcp",
+          why: "An unpinned package can change after install.",
+          fix: "Pin an exact version.",
+        },
+      ],
+      scannedAt: "2026-12-28T00:00:00.000Z",
+      permalink: "/r/getsentry-sentry-mcp",
+    });
+    expect(report.reportId).toBe("getsentry-sentry-mcp");
+    expect(report.githubOwner).toBe("getsentry");
+    expect(report.githubRepo).toBe("sentry-mcp");
+    expect(report.result.grade).toBe("B");
+    expect(report.result.findings[0]?.span.startLine).toBe(12);
+    expect(report.files[0]?.content.includes("\n\n")).toBe(false);
+    expect(report.files[0]?.path).toBe("README.md");
   });
 });
 

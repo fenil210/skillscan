@@ -64,12 +64,12 @@ describe("readme badges", () => {
     expect(svg).toContain('height="28"');
   });
 
-  it("returns a crimson F badge by report id", async () => {
+  it("returns a grade B badge by report id", async () => {
     const res = await handleRequest(new Request("https://skillscan.test/badge/id/getsentry-sentry-mcp.svg"));
     expect(res.status).toBe(200);
     const svg = await res.text();
-    expect(svg).toContain("#B91C1C");
-    expect(svg).toContain("F · 67/100");
+    expect(svg).toContain("#B45309");
+    expect(svg).toContain("B · 84/100");
   });
 
   it("returns a slate unindexed badge when the repo is missing", async () => {
@@ -98,10 +98,10 @@ describe("open graph cards", () => {
     expect(res.status).toBe(200);
     const svg = await res.text();
     expect(svg).toContain('width="8"');
-    expect(svg).toContain("#B91C1C");
+    expect(svg).toContain("#B45309");
     expect(svg).toContain("tabular-nums");
     expect(svg).toContain("getsentry/sentry-mcp");
-    expect(svg).toContain("67");
+    expect(svg).toContain("84");
     expect(svg).toContain("skillscan.knocklane.dev · @fenillramoliya");
   });
 

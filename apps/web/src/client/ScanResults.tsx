@@ -208,9 +208,10 @@ function FindingDetail({
   copied: string | null;
   copy: (label: string, value: string) => void;
 }) {
-  const lines = content.split("\n");
+  const source = sourceForFinding(finding, content);
+  const lines = source.content.split("\n");
   const [fullFile, setFullFile] = useState(false);
-  const excerpt = lineWindow(lines.length, finding.span.startLine, finding.span.endLine, fullFile);
+  const excerpt = lineWindow(lines.length, source.span.startLine, source.span.endLine, fullFile);
   const hitRef = useRef<HTMLDivElement>(null);
   const codeRef = useRef<HTMLDivElement>(null);
   const location = `${finding.file}:${finding.span.startLine}:${finding.span.startColumn}`;
@@ -232,7 +233,7 @@ function FindingDetail({
     }
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     line.scrollIntoView({ block: "center", behavior: reduceMotion ? "auto" : "smooth" });
-  }, [finding.id, excerpt.fullFile, excerpt.startLine, content]);
+  }, [finding.id, excerpt.fullFile, excerpt.startLine, source.content]);
 
   function showFullFile() {
     setFullFile(true);
@@ -254,9 +255,9 @@ function FindingDetail({
       </section>
       <section className="prose">
         <h2>How to fix</h2>
-        <p>{finding.fix}</p>
+        <p>{finding.remediation || finding.fix}</p>
         <div className="fix-snippet">
-          <button type="button" className="export" onClick={() => copy("fix", finding.fix)}>
+          <button type="button" className="export" onClick={() => copy("fix", finding.remediation || finding.fix)}>
             {copied === "fix" ? "Copied" : "Copy fix"}
           </button>
         </div>
@@ -285,10 +286,11 @@ function FindingDetail({
           ) : null}
           {visible.map((line, index) => {
             const n = excerpt.startLine + index;
-            const hit = isFlaggedLine(n, finding.span.startLine, finding.span.endLine);
+            const displayLine = n + source.lineOffset;
+            const hit = isFlaggedLine(n, source.span.startLine, source.span.endLine);
             return (
-              <div key={n} ref={hit && n === finding.span.startLine ? hitRef : undefined} className={hit ? `code-line hit ${finding.severity}` : "code-line"}>
-                <span className="ln">{n}</span>
+              <div key={n} ref={hit && n === source.span.startLine ? hitRef : undefined} className={hit ? `code-line hit ${finding.severity}` : "code-line"}>
+                <span className="ln">{displayLine}</span>
                 <span className="src">
                   <SourceText text={line} />
                 </span>
@@ -348,6 +350,29 @@ function commentParts(text: string, keyBase: number): React.ReactNode[] {
   }
   if (last < text.length) nodes.push(text.slice(last));
   return nodes;
+}
+
+function sourceForFinding(finding: Finding, content: string): {
+  content: string;
+  span: Finding["span"];
+  lineOffset: number;
+} {
+  const lines = content.split("\n");
+  if (finding.span.startLine <= lines.length && finding.span.endLine <= lines.length) {
+    return { content, span: finding.span, lineOffset: 0 };
+  }
+  const snippet = finding.snippet || finding.evidence || finding.title || "";
+  const snippetLines = Math.max(1, snippet.split("\n").length);
+  return {
+    content: snippet,
+    span: {
+      startLine: 1,
+      startColumn: finding.span.startColumn,
+      endLine: snippetLines,
+      endColumn: finding.span.endColumn,
+    },
+    lineOffset: Math.max(0, finding.span.startLine - 1),
+  };
 }
 
 function CheckIcon() {

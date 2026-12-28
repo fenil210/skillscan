@@ -8,7 +8,7 @@ function apiPlugin(): Plugin {
     name: "skillscan-api",
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
-        if (!req.url?.startsWith("/api/")) return next();
+        if (!req.url?.startsWith("/api/") && !req.url?.startsWith("/badge/") && !req.url?.startsWith("/og/")) return next();
         const chunks: Buffer[] = [];
         for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
         const body = chunks.length ? Buffer.concat(chunks) : undefined;

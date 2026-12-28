@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ScanResponse } from "./api";
-import { badgeMarkdown, badgeSvgUrl, shareIntentUrl, shareText } from "./share";
+import { badgeMarkdown, shareIntentUrl, shareText } from "./share";
 
 export function ShareBar({
   scan,
@@ -38,7 +38,7 @@ export function ShareBar({
           </button>
           {badgeOpen ? (
             <div className="badge-pop" role="dialog" aria-label="README badge">
-              <img className="badge-preview" src={badgeSvgUrl(owner!, repo!)} alt={`SkillScan badge for ${owner}/${repo}`} />
+              <img className="badge-preview" src={`/badge/${owner}/${repo}.svg`} alt={`SkillScan badge for ${owner}/${repo}`} />
               <code className="badge-md">{badgeMarkdown(owner!, repo!)}</code>
               <button type="button" className="export" onClick={() => copy("badge", badgeMarkdown(owner!, repo!))}>
                 {copied === "badge" ? "Copied" : "Copy Markdown"}

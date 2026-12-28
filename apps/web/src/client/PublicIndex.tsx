@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { INDEX_ENTRIES, INDEX_SCANNED_ON, type IndexEntry, type IndexKind } from "../shared/benchmarkData";
 import { fetchPublicIndex } from "./api";
+import { EcosystemStrip } from "./EcosystemStrip";
 import {
   DEFAULT_INDEX_FILTERS,
   facetCounts,
@@ -87,6 +88,8 @@ export function PublicIndex({
   const remaining = Math.max(0, matches.length - visible.length);
 
   return (
+    <>
+    <EcosystemStrip entries={entries} grade={grade} onGrade={setGrade} />
     <section className="index" id="public-index" aria-labelledby="public-index-title">
       <h2 id="public-index-title">Public index</h2>
       <p className="index-lede">
@@ -206,6 +209,7 @@ export function PublicIndex({
         </div>
       ) : null}
     </section>
+    </>
   );
 }
 
@@ -282,6 +286,11 @@ function IndexRow({
             <a className="index-github" href={entry.githubUrl} target="_blank" rel="noreferrer">
               {github ? "Open on GitHub" : "Open"}
             </a>
+            {githubRepoPath(entry.repo) ? (
+              <a className="index-github" href={githubRepoPath(entry.repo)!}>
+                Report
+              </a>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -340,4 +349,10 @@ function isGithubHref(href: string): boolean {
 
 function cssSafe(value: string): string {
   return value.replace(/[^A-Za-z0-9_-]+/g, "-");
+}
+
+function githubRepoPath(repo: string): string | null {
+  const match = repo.trim().match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
+  if (!match) return null;
+  return `/r/github/${match[1]!.toLowerCase()}/${match[2]!.toLowerCase()}`;
 }

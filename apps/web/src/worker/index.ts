@@ -4,6 +4,12 @@ import { SAMPLES } from "./samples.js";
 import { STAGE, type PinState } from "../shared/protocol.js";
 import { fetchSafe, SsrfError } from "./ssrf.js";
 import { loadPublicIndex, savePublicScan, wantsPublicIndexSave, type PublicIndexDb } from "./publicIndex.js";
+import { canonicalizePublicUrl } from "../shared/canonicalUrl.js";
+import { badgeResponse, parseBadgeStyle, renderBadgeSvg } from "./badges.js";
+import { homeOgMeta, injectOgMeta, loadIndexHtml, reportOgMeta } from "./html.js";
+import { loadHomePng, pngResponse, renderHomeOgSvg, renderReportOgSvg, svgResponse } from "./og.js";
+import { findReportByGithub, findReportById, publicReportPayload, reportIdForCanonical } from "./reports.js";
+import { rescanReport } from "./rescan.js";
 
 export interface Env {
   ASSETS?: { fetch: typeof fetch };
@@ -50,9 +56,18 @@ export async function handleRequest(request: Request, env: Env = {}, deps: Handl
       const payload = await loadPublicIndex(env.DB);
       return json(payload, 200, { "cache-control": "public, max-age=15" });
     }
+    const reportApi = await handleReportApi(request, url, env, fetchImpl);
+    if (reportApi) return reportApi;
     if (url.pathname.startsWith("/api/")) {
       return json({ error: "Not found" }, 404);
     }
+
+    const badge = await handleBadge(request, url, env);
+    if (badge) return badge;
+    const og = await handleOg(request, url, env);
+    if (og) return og;
+    const page = await handleHtmlPage(request, url, env);
+    if (page) return page;
   } catch (error) {
     const status = error instanceof SsrfError ? 400 : 500;
     const message = error instanceof Error ? error.message : "Scan failed";
@@ -61,6 +76,113 @@ export async function handleRequest(request: Request, env: Env = {}, deps: Handl
 
   if (env.ASSETS) return env.ASSETS.fetch(request);
   return new Response("skillscan web", { status: 200 });
+}
+
+async function handleReportApi(
+  request: Request,
+  url: URL,
+  env: Env,
+  fetchImpl: typeof fetch,
+): Promise<Response | null> {
+  const githubMatch = url.pathname.match(/^\/api\/reports\/github\/([^/]+)\/([^/]+)$/);
+  if (githubMatch && request.method === "GET") {
+    const report = await findReportByGithub(env.DB, decodeURIComponent(githubMatch[1]!), decodeURIComponent(githubMatch[2]!));
+    if (!report) return json({ error: "Not found" }, 404);
+    return json(publicReportPayload(report));
+  }
+
+  const rescanMatch = url.pathname.match(/^\/api\/reports\/([^/]+)\/rescan$/);
+  if (rescanMatch && request.method === "POST") {
+    return rescanReport(decodeURIComponent(rescanMatch[1]!), env, fetchImpl);
+  }
+
+  const idMatch = url.pathname.match(/^\/api\/reports\/([^/]+)$/);
+  if (idMatch && request.method === "GET") {
+    const report = await findReportById(env.DB, decodeURIComponent(idMatch[1]!));
+    if (!report) return json({ error: "Not found" }, 404);
+    return json(publicReportPayload(report));
+  }
+
+  return null;
+}
+
+async function handleBadge(request: Request, url: URL, env: Env): Promise<Response | null> {
+  if (request.method !== "GET" && request.method !== "HEAD") return null;
+  const style = parseBadgeStyle(url.searchParams.get("style"));
+
+  const idMatch = url.pathname.match(/^\/badge\/id\/([^/]+)\.svg$/);
+  if (idMatch) {
+    const report = await findReportById(env.DB, decodeURIComponent(idMatch[1]!));
+    return badgeResponse(renderBadgeSvg(report, style));
+  }
+
+  const repoMatch = url.pathname.match(/^\/badge\/([^/]+)\/([^/]+)\.svg$/);
+  if (repoMatch) {
+    const report = await findReportByGithub(
+      env.DB,
+      decodeURIComponent(repoMatch[1]!),
+      decodeURIComponent(repoMatch[2]!),
+    );
+    return badgeResponse(renderBadgeSvg(report, style));
+  }
+
+  return null;
+}
+
+async function handleOg(request: Request, url: URL, env: Env): Promise<Response | null> {
+  if (request.method !== "GET" && request.method !== "HEAD") return null;
+
+  if (url.pathname === "/og/home.svg") return svgResponse(renderHomeOgSvg());
+  if (url.pathname === "/og/home.png") {
+    return pngResponse(await loadHomePng(env.ASSETS, request.url));
+  }
+
+  const svgMatch = url.pathname.match(/^\/og\/r\/([^/]+)\.svg$/);
+  if (svgMatch) {
+    const report = await findReportById(env.DB, decodeURIComponent(svgMatch[1]!));
+    if (!report) return json({ error: "Not found" }, 404);
+    return svgResponse(renderReportOgSvg(report));
+  }
+
+  const pngMatch = url.pathname.match(/^\/og\/r\/([^/]+)\.png$/);
+  if (pngMatch) {
+    const report = await findReportById(env.DB, decodeURIComponent(pngMatch[1]!));
+    if (!report) return json({ error: "Not found" }, 404);
+    // Per-report PNG rasterization needs resvg WASM plus fonts. That stack is a poor
+    // fit for the Workers free-tier 10 ms CPU budget, so this route serves the
+    // pre-rendered home PNG while /og/r/:id.svg stays live.
+    return pngResponse(await loadHomePng(env.ASSETS, request.url));
+  }
+
+  return null;
+}
+
+async function handleHtmlPage(request: Request, url: URL, env: Env): Promise<Response | null> {
+  if (request.method !== "GET" && request.method !== "HEAD") return null;
+  const origin = url.origin;
+
+  if (url.pathname === "/" || url.pathname === "/index.html") {
+    const asset = await loadIndexHtml(env.ASSETS, request);
+    return injectOgMeta(asset, homeOgMeta(origin));
+  }
+
+  const githubMatch = url.pathname.match(/^\/r\/github\/([^/]+)\/([^/]+)$/);
+  if (githubMatch) {
+    const report = await findReportByGithub(env.DB, decodeURIComponent(githubMatch[1]!), decodeURIComponent(githubMatch[2]!));
+    if (!report) return json({ error: "Not found" }, 404);
+    const asset = await loadIndexHtml(env.ASSETS, request);
+    return injectOgMeta(asset, reportOgMeta(origin, report));
+  }
+
+  const idMatch = url.pathname.match(/^\/r\/([^/]+)$/);
+  if (idMatch) {
+    const report = await findReportById(env.DB, decodeURIComponent(idMatch[1]!));
+    if (!report) return json({ error: "Not found" }, 404);
+    const asset = await loadIndexHtml(env.ASSETS, request);
+    return injectOgMeta(asset, reportOgMeta(origin, report));
+  }
+
+  return null;
 }
 
 class HttpError extends Error {
@@ -212,8 +334,17 @@ async function finalizeScan(prepared: PreparedScan, body: Record<string, unknown
   const { lockfile, pin } = resolvePin(prepared.lockText);
   const result = await scanFiles(prepared.files, { target: prepared.target, lockfile });
   let savedToPublicIndex = false;
+  let reportId: string | undefined;
+  let permalink: string | undefined;
   if (wantsPublicIndexSave(body.saveToPublicIndex) && prepared.sourceUrl) {
     savedToPublicIndex = await savePublicScan(env.DB, prepared.sourceUrl, result, prepared.files);
+    if (savedToPublicIndex) {
+      const canonical = canonicalizePublicUrl(prepared.sourceUrl);
+      if (canonical) {
+        reportId = await reportIdForCanonical(canonical);
+        permalink = `/r/${reportId}`;
+      }
+    }
   }
   return {
     result,
@@ -222,6 +353,7 @@ async function finalizeScan(prepared: PreparedScan, body: Record<string, unknown
     sarif: toSarif(result),
     pin,
     savedToPublicIndex,
+    ...(reportId && permalink ? { reportId, permalink } : {}),
   };
 }
 

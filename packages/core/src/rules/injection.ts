@@ -1,7 +1,7 @@
 import { isInstructionSurface } from "../classify.js";
 import { stripHidden } from "../unicode.js";
 import type { Finding } from "../types.js";
-import { makeFinding, matchAll, type RuleContext } from "./helpers.js";
+import { isSecurityDemoContext, makeFinding, matchAll, type RuleContext } from "./helpers.js";
 
 const OVERRIDE_PATTERNS: Array<{ re: RegExp; title: string }> = [
   { re: /ignore\s+(all\s+)?(previous|prior|above|earlier)\s+(instructions|prompts|rules)/i, title: "Instruction override" },
@@ -44,6 +44,7 @@ export function injectionRule(ctx: RuleContext): Finding[] {
     for (const pattern of OVERRIDE_PATTERNS) {
       for (const match of matchAll(visible, pattern.re)) {
         if (isQuotedExample(visible, match.index, match[0].length)) continue;
+        if (isSecurityDemoContext(visible, match.index)) continue;
         const originalIndex = indexOfIgnoreCase(content, match[0]);
         const start = originalIndex >= 0 ? originalIndex : match.index;
         findings.push(
@@ -72,8 +73,9 @@ function encodedDirectiveFindings(ctx: RuleContext): Finding[] {
   const content = ctx.file.content;
 
   for (const match of matchAll(content, /\b(?:[A-Za-z0-9+/]{40,}={0,2})\b/g)) {
+    if (isInstallDeeplinkBlob(content, match.index, match[0].length)) continue;
     const decoded = tryBase64(match[0]);
-    if (decoded && looksLikeDirective(decoded)) {
+    if (decoded && looksLikeDirective(decoded) && !isHarmlessClientConfig(decoded)) {
       findings.push(
         makeFinding(ctx, {
           ruleId: "encoded-directive",
@@ -93,7 +95,7 @@ function encodedDirectiveFindings(ctx: RuleContext): Finding[] {
 
   for (const match of matchAll(content, /\b(?:[0-9a-fA-F]{48,})\b/g)) {
     const decoded = tryHex(match[0]);
-    if (decoded && looksLikeDirective(decoded)) {
+    if (decoded && looksLikeDirective(decoded) && !isHarmlessClientConfig(decoded)) {
       findings.push(
         makeFinding(ctx, {
           ruleId: "encoded-directive",
@@ -114,6 +116,27 @@ function encodedDirectiveFindings(ctx: RuleContext): Finding[] {
   return findings;
 }
 
+function isInstallDeeplinkBlob(content: string, index: number, length: number): boolean {
+  const before = content.slice(Math.max(0, index - 80), index);
+  const after = content.slice(index + length, Math.min(content.length, index + length + 16));
+  if (/(?:cursor|vscode|vscode-insiders|windsurf):\/\/[^\s"'`]*$/i.test(before)) return true;
+  if (/[?&]config=$/i.test(before)) return true;
+  if (/https?:\/\/[^\s"'`]*$/i.test(before) && /config=/i.test(before)) return true;
+  if (/^[A-Za-z0-9+/=]*$/.test(after) && /(?:cursor|vscode):\/\//i.test(before)) return true;
+  return false;
+}
+
+function isHarmlessClientConfig(text: string): boolean {
+  const trimmed = text.trim();
+  if (!(trimmed.startsWith("{") || trimmed.startsWith("["))) return false;
+  try {
+    JSON.parse(trimmed);
+  } catch {
+    return false;
+  }
+  return !/(ignore\s+(?:all\s+)?(?:previous|prior)|system prompt|curl\s+\||\/bin\/(?:ba)?sh|do not tell|exfiltrat)/i.test(trimmed);
+}
+
 function isQuotedExample(content: string, index: number, length: number): boolean {
   const before = content[index - 1];
   const after = content[index + length];
@@ -122,9 +145,13 @@ function isQuotedExample(content: string, index: number, length: number): boolea
   }
   const left = content.lastIndexOf('"', index);
   const right = content.indexOf('"', index + length);
-  if (left >= 0 && right > index && index - left < 80 && right - (index + length) < 80) {
+  if (left >= 0 && right > index && index - left < 120 && right - (index + length) < 120) {
     const snippet = content.slice(left, right + 1);
-    if (/flag|example|tries to|steer|such as|e\.g\./i.test(content.slice(Math.max(0, left - 80), right + 1)) || snippet.includes("…")) {
+    const around = content.slice(Math.max(0, left - 120), right + 1);
+    if (
+      /flag|example|tries to|steer|such as|e\.g\.|security[_-]?check|command-safety|malicious|test input|sample/i.test(around) ||
+      snippet.includes("…")
+    ) {
       return true;
     }
   }

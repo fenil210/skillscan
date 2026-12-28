@@ -31,3 +31,14 @@ export function gradeForScore(score: number, findings: Finding[]): Grade {
   if (score >= 60) return "D";
   return "F";
 }
+
+export function scoringKey(finding: Finding): string {
+  if (finding.ruleId === "unpinned-remote-package") {
+    return `${finding.ruleId}|${normalizePackage(finding.evidence ?? finding.title)}`;
+  }
+  return `${finding.ruleId}|${finding.file}|${finding.span.startLine}|${finding.span.startColumn}|${finding.title}`;
+}
+
+function normalizePackage(value: string): string {
+  return value.replace(/@(?:latest|next|canary|beta|alpha)$/i, "").toLowerCase();
+}

@@ -31,6 +31,7 @@ export const RULE_CATALOG = [
   { id: "dynamic-exec", category: "dangerous-execution", title: "Dynamic process execution" },
   { id: "python-shell-true", category: "dangerous-execution", title: "subprocess shell=True" },
   { id: "curl-pipe-shell", category: "dangerous-execution", title: "curl | sh" },
+  { id: "bash-c", category: "dangerous-execution", title: "Shell command string passed to bash -c" },
   { id: "unpinned-remote-package", category: "dangerous-execution", title: "Unpinned npx/uvx package" },
   { id: "filesystem-root-grant", category: "permissions", title: "Filesystem root grant" },
   { id: "plain-http-mcp", category: "permissions", title: "Plain HTTP MCP endpoint" },

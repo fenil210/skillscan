@@ -60,6 +60,7 @@ export function permissionsRule(ctx: RuleContext): Finding[] {
 
   for (const pattern of SECRET_PATTERNS) {
     for (const match of matchAll(content, pattern.re)) {
+      if (isPlaceholderSecret(match[0])) continue;
       findings.push(
         makeFinding(ctx, {
           ruleId: "hardcoded-secret",
@@ -163,6 +164,10 @@ function rootFinding(ctx: RuleContext, start: number, length: number, value: str
     start,
     end: start + length,
   });
+}
+
+function isPlaceholderSecret(value: string): boolean {
+  return /(?:your|example|placeholder|dummy|xxxx+|sample|changeme|replace[_-]?me|<[^>]+>|\.\.\.|xxx)/i.test(value);
 }
 
 function redact(value: string): string {

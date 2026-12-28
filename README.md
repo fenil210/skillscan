@@ -1,5 +1,8 @@
 # skillscan
 
+**Live web scanner: [skillscan.knocklane.dev](https://skillscan.knocklane.dev)**
+
+
 Security and tool-poisoning scanner for MCP servers and AI agent skills. It ships as a local CLI and a Cloudflare Workers web scanner that share one analysis engine.
 
 skillscan reads the files an agent actually loads: `SKILL.md`, `CLAUDE.md`, `AGENTS.md`, Cursor rules, MCP client configs, and MCP server source. It reports exact file/line/column spans, a trust score, and a concrete fix.
